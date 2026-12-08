@@ -21,7 +21,8 @@ FROM python:3.12-slim AS runtime
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    PATH="/opt/venv/bin:$PATH"
+    PATH="/opt/venv/bin:$PATH" \
+    PORT=8000
 
 RUN groupadd --gid 10001 locdoct \
     && useradd --uid 10001 --gid 10001 --create-home --shell /bin/sh locdoct \
@@ -39,4 +40,5 @@ USER locdoct
 
 EXPOSE 8000
 
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+# Most PaaS providers inject PORT; Docker Compose keeps the default 8000.
+CMD ["sh", "-c", "exec uvicorn app.main:app --host 0.0.0.0 --port ${PORT}"]

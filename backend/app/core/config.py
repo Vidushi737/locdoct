@@ -57,6 +57,24 @@ class Settings(BaseSettings):
     max_upload_mb: int = Field(default=10, ge=1, le=50)
     max_photo_upload_mb: int = Field(default=5, ge=1, le=20)
 
+    @field_validator("database_url")
+    @classmethod
+    def normalize_database_url(cls, value: str | None) -> str | None:
+        """Force the asyncpg driver for managed Postgres URLs.
+
+        Render and several other platforms provide ``postgresql://`` (or the
+        Heroku-style ``postgres://``) URLs. SQLAlchemy's async engine requires
+        an async driver in the scheme, so normalise it here instead of asking
+        operators to edit the value in the dashboard.
+        """
+        if not value:
+            return value
+        value = value.strip()
+        for prefix in ("postgres://", "postgresql://"):
+            if value.startswith(prefix):
+                return f"postgresql+asyncpg://{value[len(prefix):]}"
+        return value
+
     @field_validator("log_level")
     @classmethod
     def normalize_log_level(cls, value: str) -> str:

@@ -36,6 +36,31 @@
    ```
 5. Open the frontend at `http://localhost:5173` (or `http://localhost:3000` in Docker Compose).
 
+## Deployment
+
+The production topology is:
+
+- **Frontend:** Vercel (`frontend/` is the project root). `frontend/vercel.json` proxies `/api` and `/health` to the backend.
+- **Backend, worker, PostgreSQL/PostGIS, Redis, TLS:** one Oracle Cloud **Always Free** ARM VM running `docker-compose.prod.yml` behind Caddy.
+
+The full zero-cost runbook is in [docs/08-deployment.md](docs/08-deployment.md#6-free-always-on-deployment--vercel--oracle-cloud-always-free). In short:
+
+```bash
+# On the VM, from /opt/locdoct/app
+cp .env.production.example .env.production   # fill in secrets + DuckDNS domain
+chmod 600 .env.production
+./deploy/update.sh
+```
+
+Ongoing deploys after a `git push`:
+
+```bash
+ssh ubuntu@<vm-ip>
+cd /opt/locdoct/app && ./deploy/update.sh
+```
+
+Daily database + upload backups: `./deploy/backup.sh` (see section 6.9 of the deployment guide).
+
 ## Documentation
 
 See [`docs/`](./docs/) for full Phase 1 design documentation:

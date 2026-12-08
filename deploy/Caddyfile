@@ -1,0 +1,32 @@
+# Caddy reverse proxy for the LOCDOCT API.
+# Caddy obtains and renews a Let's Encrypt certificate for $DOMAIN automatically.
+#
+# $DOMAIN must resolve to this VM before the first start (DuckDNS or sslip.io).
+# Ports 80 and 443 must be open in both the Oracle VCN security list and the VM firewall.
+
+{
+	email {$ACME_EMAIL}
+}
+
+{$DOMAIN} {
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "no-referrer"
+		-Server
+	}
+
+	handle /api/* {
+		reverse_proxy backend:8000
+	}
+
+	handle /health/* {
+		reverse_proxy backend:8000
+	}
+
+	handle {
+		respond "LOCDOCT API" 200
+	}
+}

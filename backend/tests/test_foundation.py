@@ -75,6 +75,20 @@ def test_settings_loads_defaults_without_hardcoded_secrets(monkeypatch: pytest.M
     assert settings.jwt_secret_key is None
 
 
+def test_database_url_is_normalized_to_asyncpg() -> None:
+    for raw in (
+        "postgresql://user:pass@db:5432/locdoct",
+        "postgres://user:pass@db:5432/locdoct",
+    ):
+        settings = Settings(_env_file=None, database_url=raw)
+        assert settings.database_url == "postgresql+asyncpg://user:pass@db:5432/locdoct"
+
+
+def test_asyncpg_database_url_is_left_unchanged() -> None:
+    url = "postgresql+asyncpg://user:pass@db:5432/locdoct"
+    assert Settings(_env_file=None, database_url=url).database_url == url
+
+
 async def test_health_live_returns_ok_and_request_id() -> None:
     app = create_app(_test_settings())
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
