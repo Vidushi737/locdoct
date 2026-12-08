@@ -2,6 +2,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { Link, useNavigate } from "react-router-dom";
+import { useAuth } from "../context/AuthContext";
 import { registerSchema, type RegisterFormValues } from "../schemas/authSchema";
 import type { AuthUser, NormalizedApiError } from "../types/api";
 
@@ -12,6 +13,7 @@ interface RegisterFormProps {
   alternateLinkTo: string;
   alternateLinkLabel: string;
   onRegister: (values: RegisterFormValues) => Promise<AuthUser>;
+  onNeonRegister?: (values: RegisterFormValues) => Promise<AuthUser>;
   redirectTo: string;
 }
 
@@ -22,10 +24,13 @@ export function RegisterForm({
   alternateLinkTo,
   alternateLinkLabel,
   onRegister,
+  onNeonRegister,
   redirectTo,
 }: RegisterFormProps) {
+  const { neonAuthEnabled } = useAuth();
   const navigate = useNavigate();
   const [serverError, setServerError] = useState<string | null>(null);
+  const [isNeonSubmitting, setIsNeonSubmitting] = useState(false);
 
   const {
     register,
@@ -43,6 +48,21 @@ export function RegisterForm({
     } catch (err) {
       const apiErr = err as NormalizedApiError;
       setServerError(apiErr.message || "Registration failed.");
+    }
+  };
+
+  const onNeonSubmit = async (values: RegisterFormValues) => {
+    if (!onNeonRegister) return;
+    setServerError(null);
+    setIsNeonSubmitting(true);
+    try {
+      await onNeonRegister(values);
+      navigate(redirectTo, { replace: true });
+    } catch (err) {
+      const apiErr = err as Partial<NormalizedApiError> & { message?: string };
+      setServerError(apiErr.message || "Neon Auth registration failed.");
+    } finally {
+      setIsNeonSubmitting(false);
     }
   };
 
@@ -124,11 +144,22 @@ export function RegisterForm({
 
         <button
           type="submit"
-          disabled={isSubmitting}
+          disabled={isSubmitting || isNeonSubmitting}
           className="w-full rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-50"
         >
           {isSubmitting ? "Creating account..." : submitLabel}
         </button>
+
+        {neonAuthEnabled && onNeonRegister && (
+          <button
+            type="button"
+            onClick={handleSubmit(onNeonSubmit)}
+            disabled={isSubmitting || isNeonSubmitting}
+            className="w-full rounded-md border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-800 hover:bg-slate-50 disabled:opacity-50"
+          >
+            {isNeonSubmitting ? "Creating Neon Auth account..." : "Register with Neon Auth"}
+          </button>
+        )}
       </form>
 
       <div className="mt-4 flex items-center justify-between text-xs text-slate-600">

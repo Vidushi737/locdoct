@@ -192,3 +192,95 @@ async def test_error_envelope_shape_for_domain_and_http_errors() -> None:
     nf_body = not_found_resp.json()
     assert nf_body["error"]["code"] == "NOT_FOUND"
     assert nf_body["error"]["request_id"] == not_found_resp.headers["X-Request-ID"]
+
+
+def test_neon_database_urls_normalized_and_pooler_skips_startup_options() -> None:
+    from app.db.session import create_engine_and_sessionmaker
+
+    settings = Settings(
+        _env_file=None,
+        database_url=(
+            "postgresql://user:pass@ep-demo-pooler.c-5.ap-southeast-1.aws.neon.tech/"
+            "neondb?channel_binding=require&sslmode=require"
+        ),
+        database_url_unpooled=(
+            "postgresql://user:pass@ep-demo.c-5.ap-southeast-1.aws.neon.tech/"
+            "neondb?channel_binding=require&sslmode=require"
+        ),
+    )
+
+    assert settings.database_url is not None
+    assert settings.database_url.startswith("postgresql+asyncpg://")
+    assert "ssl=require" in settings.database_url
+    assert "channel_binding" not in settings.database_url
+    assert settings.database_url_unpooled is not None
+    assert settings.database_url_unpooled.startswith("postgresql+asyncpg://")
+    assert "-pooler." not in settings.database_url_unpooled
+
+    engine, _ = create_engine_and_sessionmaker(settings)
+    assert engine is not None
+
+
+def test_verify_neon_auth_token_eddsa_jwks(monkeypatch: pytest.MonkeyPatch) -> None:
+    import json
+    from datetime import UTC, datetime, timedelta
+
+    import jwt
+    from cryptography.hazmat.primitives.asymmetric import ed25519
+    from jwt.algorithms import OKPAlgorithm
+
+    from app.core.errors import UnauthorizedError
+    from app.core.security import verify_neon_auth_token
+
+    private_key = ed25519.Ed25519PrivateKey.generate()
+    public_jwk = json.loads(OKPAlgorithm.to_jwk(private_key.public_key()))
+    public_jwk["kid"] = "test-eddsa-key"
+    public_jwk["use"] = "sig"
+    public_jwk["alg"] = "EdDSA"
+
+    class _FakeJWKClient:
+        def get_signing_key_from_jwt(self, _token: str) -> object:
+            return jwt.PyJWK.from_dict(public_jwk)
+
+    monkeypatch.setattr(
+        "app.core.security._get_neon_jwk_client",
+        lambda _url: _FakeJWKClient(),
+    )
+
+    settings = Settings(
+        _env_file=None,
+        neon_auth_jwks_url="https://auth.example.neon.tech/.well-known/jwks.json",
+    )
+    now = datetime.now(UTC)
+    token = jwt.encode(
+        {
+            "sub": "neon-user-123",
+            "email": "Patient.Neon@Example.com",
+            "email_verified": True,
+            "name": "Neon Patient",
+            "iat": int(now.timestamp()),
+            "exp": int((now + timedelta(minutes=5)).timestamp()),
+        },
+        private_key,
+        algorithm="EdDSA",
+        headers={"kid": "test-eddsa-key"},
+    )
+
+    claims = verify_neon_auth_token(token, settings)
+    assert claims.sub == "neon-user-123"
+    assert claims.email == "patient.neon@example.com"
+    assert claims.email_verified is True
+    assert claims.name == "Neon Patient"
+
+    bad_token = jwt.encode(
+        {
+            "sub": "neon-user-123",
+            "iat": int(now.timestamp()),
+            "exp": int((now + timedelta(minutes=5)).timestamp()),
+        },
+        private_key,
+        algorithm="EdDSA",
+        headers={"kid": "test-eddsa-key"},
+    )
+    with pytest.raises(UnauthorizedError):
+        verify_neon_auth_token(bad_token, settings)

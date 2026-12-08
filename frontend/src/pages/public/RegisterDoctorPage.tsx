@@ -2,7 +2,7 @@ import { RegisterForm } from "../../components/RegisterForm";
 import { useAuth } from "../../context/AuthContext";
 
 export function RegisterDoctorPage() {
-  const { registerDoctor } = useAuth();
+  const { registerDoctor, registerWithNeonAuth } = useAuth();
   return (
     <RegisterForm
       title="Create Doctor Account (Step 1)"
@@ -11,6 +11,7 @@ export function RegisterDoctorPage() {
       alternateLinkTo="/register/patient"
       alternateLinkLabel="Register as Patient"
       onRegister={registerDoctor}
+      onNeonRegister={(values) => registerWithNeonAuth({ ...values, role: "DOCTOR" })}
       redirectTo="/doctor/dashboard"
     />
   );

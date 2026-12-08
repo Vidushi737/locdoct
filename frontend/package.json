@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@hookform/resolvers": "^3.9.1",
+    "@neon/auth": "^0.8.2",
     "@tanstack/react-query": "^5.62.0",
     "axios": "^1.7.9",
     "lucide-react": "^1.89.0",

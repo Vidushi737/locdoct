@@ -31,13 +31,15 @@ target_metadata = Base.metadata
 
 
 def get_database_url() -> str:
-    """Resolve DATABASE_URL from app settings or Alembic config."""
+    """Resolve direct database URL (preferring DATABASE_URL_UNPOOLED for migrations)."""
     settings = get_settings()
+    if settings.database_url_unpooled:
+        return settings.database_url_unpooled
     if settings.database_url:
         return settings.database_url
     url = config.get_main_option("sqlalchemy.url")
     if not url:
-        raise RuntimeError("DATABASE_URL must be set to run migrations.")
+        raise RuntimeError("DATABASE_URL or DATABASE_URL_UNPOOLED must be set to run migrations.")
     return url
 
 

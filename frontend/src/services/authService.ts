@@ -5,7 +5,7 @@ import type {
   ResetPasswordFormValues,
   VerifyEmailFormValues,
 } from "../schemas/authSchema";
-import type { AuthResponse, AuthUser, MessageResponse } from "../types/api";
+import type { AuthResponse, AuthUser, MessageResponse, UserRole } from "../types/api";
 import { apiClient } from "./apiClient";
 
 export async function registerPatient(payload: RegisterFormValues): Promise<AuthResponse> {
@@ -56,5 +56,19 @@ export async function verifyEmail(payload: VerifyEmailFormValues): Promise<Messa
 
 export async function fetchMe(): Promise<AuthUser> {
   const response = await apiClient.get<AuthUser>("/api/v1/auth/me");
+  return response.data;
+}
+
+export interface NeonExchangePayload {
+  neon_token: string;
+  role?: UserRole;
+  phone?: string;
+  full_name?: string;
+}
+
+export async function exchangeNeonAuthSession(
+  payload: NeonExchangePayload,
+): Promise<AuthResponse> {
+  const response = await apiClient.post<AuthResponse>("/api/v1/auth/neon/exchange", payload);
   return response.data;
 }

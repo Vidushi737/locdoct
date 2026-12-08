@@ -534,3 +534,61 @@ async def test_rate_limit_lockout_and_audit_logs(
         assert len(sessions) >= 1
         tokens = (await db.execute(select(EmailVerificationToken))).scalars().all()
         assert len(tokens) == 1
+
+
+async def test_neon_auth_exchange_provisions_and_authenticates_user(
+    auth_app: tuple[object, _RecordingDispatcher],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.core.security import NeonAuthClaims
+
+    app, _ = auth_app
+    monkeypatch.setattr(
+        "app.modules.auth.service.verify_neon_auth_token",
+        lambda _token, _settings: NeonAuthClaims(
+            sub="neon-sub-1",
+            email="neon.patient@example.com",
+            email_verified=True,
+            name="Neon Exchange Patient",
+        ),
+    )
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        # First sign-in without onboarding details returns 400
+        missing = await client.post(
+            "/api/v1/auth/neon/exchange",
+            json={"neon_token": "x" * 24},
+        )
+        assert missing.status_code == 400
+        assert missing.json()["error"]["code"] == "NEON_ONBOARDING_DETAILS_REQUIRED"
+
+        # Provision PATIENT profile via Neon Auth exchange
+        created = await client.post(
+            "/api/v1/auth/neon/exchange",
+            json={
+                "neon_token": "x" * 24,
+                "role": "PATIENT",
+                "phone": "+919000000088",
+                "full_name": "Neon Exchange Patient",
+            },
+        )
+        assert created.status_code == 200
+        body = created.json()
+        assert body["user"]["email"] == "neon.patient@example.com"
+        assert body["user"]["role"] == "PATIENT"
+        assert body["user"]["email_verified_at"] is not None
+
+        # Subsequent sign-in matches existing user without needing role/phone again
+        signed_in = await client.post(
+            "/api/v1/auth/neon/exchange",
+            json={"neon_token": "x" * 24},
+        )
+        assert signed_in.status_code == 200
+        assert signed_in.json()["user"]["id"] == body["user"]["id"]
+
+        me_resp = await client.get(
+            "/api/v1/auth/me",
+            headers={"Authorization": f"Bearer {signed_in.json()['access_token']}"},
+        )
+        assert me_resp.status_code == 200
+        assert me_resp.json()["email"] == "neon.patient@example.com"

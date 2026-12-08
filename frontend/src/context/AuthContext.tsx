@@ -8,19 +8,30 @@ import {
   type ReactNode,
 } from "react";
 import type { LoginFormValues, RegisterFormValues } from "../schemas/authSchema";
+import {
+  isNeonAuthEnabled,
+  signInWithNeonAuth,
+  signOutNeonAuth,
+  signUpWithNeonAuth,
+} from "../lib/neonAuth";
 import { registerUnauthorizedHandler, setAccessToken } from "../services/apiClient";
 import * as authService from "../services/authService";
-import type { AuthResponse, AuthUser } from "../types/api";
+import type { AuthResponse, AuthUser, UserRole } from "../types/api";
 
 interface AuthContextValue {
   user: AuthUser | null;
   isAuthenticated: boolean;
   isLoading: boolean;
   sessionExpired: boolean;
+  neonAuthEnabled: boolean;
   clearSessionExpired: () => void;
   login: (payload: LoginFormValues) => Promise<AuthUser>;
+  loginWithNeonAuth: (payload: LoginFormValues) => Promise<AuthUser>;
   registerPatient: (payload: RegisterFormValues) => Promise<AuthUser>;
   registerDoctor: (payload: RegisterFormValues) => Promise<AuthUser>;
+  registerWithNeonAuth: (
+    payload: RegisterFormValues & { role: UserRole },
+  ) => Promise<AuthUser>;
   logout: () => Promise<void>;
   logoutAll: () => Promise<void>;
 }
@@ -92,6 +103,15 @@ export function AuthProvider({
     [applyAuthResponse],
   );
 
+  const loginWithNeonAuth = useCallback(
+    async (payload: LoginFormValues) => {
+      const neonToken = await signInWithNeonAuth(payload.email, payload.password);
+      const data = await authService.exchangeNeonAuthSession({ neon_token: neonToken });
+      return applyAuthResponse(data);
+    },
+    [applyAuthResponse],
+  );
+
   const registerPatient = useCallback(
     async (payload: RegisterFormValues) => {
       const data = await authService.registerPatient(payload);
@@ -108,9 +128,27 @@ export function AuthProvider({
     [applyAuthResponse],
   );
 
+  const registerWithNeonAuth = useCallback(
+    async (payload: RegisterFormValues & { role: UserRole }) => {
+      const neonToken = await signUpWithNeonAuth({
+        email: payload.email,
+        password: payload.password,
+        name: payload.full_name,
+      });
+      const data = await authService.exchangeNeonAuthSession({
+        neon_token: neonToken,
+        role: payload.role,
+        phone: payload.phone,
+        full_name: payload.full_name,
+      });
+      return applyAuthResponse(data);
+    },
+    [applyAuthResponse],
+  );
+
   const logout = useCallback(async () => {
     try {
-      await authService.logout();
+      await Promise.allSettled([authService.logout(), signOutNeonAuth()]);
     } finally {
       setAccessToken(null);
       setUser(null);
@@ -120,7 +158,7 @@ export function AuthProvider({
 
   const logoutAll = useCallback(async () => {
     try {
-      await authService.logoutAll();
+      await Promise.allSettled([authService.logoutAll(), signOutNeonAuth()]);
     } finally {
       setAccessToken(null);
       setUser(null);
@@ -129,6 +167,7 @@ export function AuthProvider({
   }, []);
 
   const clearSessionExpired = useCallback(() => setSessionExpired(false), []);
+  const neonAuthEnabled = isNeonAuthEnabled();
 
   const value = useMemo<AuthContextValue>(
     () => ({
@@ -136,10 +175,13 @@ export function AuthProvider({
       isAuthenticated: user !== null,
       isLoading,
       sessionExpired,
+      neonAuthEnabled,
       clearSessionExpired,
       login,
+      loginWithNeonAuth,
       registerPatient,
       registerDoctor,
+      registerWithNeonAuth,
       logout,
       logoutAll,
     }),
@@ -147,10 +189,13 @@ export function AuthProvider({
       user,
       isLoading,
       sessionExpired,
+      neonAuthEnabled,
       clearSessionExpired,
       login,
+      loginWithNeonAuth,
       registerPatient,
       registerDoctor,
+      registerWithNeonAuth,
       logout,
       logoutAll,
     ],

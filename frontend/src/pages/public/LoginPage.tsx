@@ -7,10 +7,12 @@ import { loginSchema, type LoginFormValues } from "../../schemas/authSchema";
 import type { NormalizedApiError } from "../../types/api";
 
 export function LoginPage() {
-  const { login, sessionExpired, clearSessionExpired } = useAuth();
+  const { login, loginWithNeonAuth, neonAuthEnabled, sessionExpired, clearSessionExpired } =
+    useAuth();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const [serverError, setServerError] = useState<string | null>(null);
+  const [isNeonSubmitting, setIsNeonSubmitting] = useState(false);
 
   const isExpiredReason = searchParams.get("reason") === "session_expired" || sessionExpired;
   const nextParam = searchParams.get("next");
@@ -23,20 +25,39 @@ export function LoginPage() {
     resolver: zodResolver(loginSchema),
   });
 
+  const finishSignIn = (role: "PATIENT" | "DOCTOR") => {
+    const fallback = role === "DOCTOR" ? "/doctor/dashboard" : "/patient/dashboard";
+    const safeNext =
+      nextParam && nextParam.startsWith("/") && !nextParam.startsWith("//")
+        ? nextParam
+        : fallback;
+    navigate(safeNext, { replace: true });
+  };
+
   const onSubmit = async (values: LoginFormValues) => {
     setServerError(null);
     clearSessionExpired();
     try {
       const user = await login(values);
-      const fallback = user.role === "DOCTOR" ? "/doctor/dashboard" : "/patient/dashboard";
-      const safeNext =
-        nextParam && nextParam.startsWith("/") && !nextParam.startsWith("//")
-          ? nextParam
-          : fallback;
-      navigate(safeNext, { replace: true });
+      finishSignIn(user.role);
     } catch (err) {
       const apiErr = err as NormalizedApiError;
       setServerError(apiErr.message || "Invalid email or password.");
+    }
+  };
+
+  const onNeonSubmit = async (values: LoginFormValues) => {
+    setServerError(null);
+    clearSessionExpired();
+    setIsNeonSubmitting(true);
+    try {
+      const user = await loginWithNeonAuth(values);
+      finishSignIn(user.role);
+    } catch (err) {
+      const apiErr = err as Partial<NormalizedApiError> & { message?: string };
+      setServerError(apiErr.message || "Neon Auth sign-in failed.");
+    } finally {
+      setIsNeonSubmitting(false);
     }
   };
 
@@ -98,11 +119,22 @@ export function LoginPage() {
 
         <button
           type="submit"
-          disabled={isSubmitting}
+          disabled={isSubmitting || isNeonSubmitting}
           className="w-full rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-50"
         >
           {isSubmitting ? "Signing in..." : "Sign in"}
         </button>
+
+        {neonAuthEnabled && (
+          <button
+            type="button"
+            onClick={handleSubmit(onNeonSubmit)}
+            disabled={isSubmitting || isNeonSubmitting}
+            className="w-full rounded-md border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-800 hover:bg-slate-50 disabled:opacity-50"
+          >
+            {isNeonSubmitting ? "Signing in with Neon Auth..." : "Sign in with Neon Auth"}
+          </button>
+        )}
       </form>
 
       <div className="mt-4 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">

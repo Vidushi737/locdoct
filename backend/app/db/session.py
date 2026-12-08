@@ -21,7 +21,8 @@ def create_engine_and_sessionmaker(
         return None, None
 
     connect_args: dict[str, Any] = {}
-    if settings.database_url.startswith("postgresql"):
+    # PgBouncer transaction pooling (-pooler hosts on Neon) rejects custom startup parameters.
+    if settings.database_url.startswith("postgresql") and "-pooler." not in settings.database_url:
         connect_args["server_settings"] = {
             "statement_timeout": str(settings.db_statement_timeout_ms)
         }

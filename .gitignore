@@ -37,3 +37,4 @@ uploads/
 
 # Tooling session metadata
 .gravitas/
+.neon

@@ -14,6 +14,7 @@ import { LoginPage } from "../src/pages/public/LoginPage";
 import { RegisterPatientPage } from "../src/pages/public/RegisterPatientPage";
 import { apiClient, setAccessToken } from "../src/services/apiClient";
 import * as authService from "../src/services/authService";
+import * as neonAuthLib from "../src/lib/neonAuth";
 
 function renderApp(initialEntries: string[], bootstrapSession = false) {
   return render(
@@ -164,5 +165,37 @@ describe("LOCDOCT Phase 2 Authentication & Role Guards", () => {
     } finally {
       apiClient.defaults.adapter = originalAdapter;
     }
+  });
+
+  it("supports Neon Auth sign-in exchange when VITE_NEON_AUTH_URL is configured", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(neonAuthLib, "isNeonAuthEnabled").mockReturnValue(true);
+    vi.spyOn(neonAuthLib, "signInWithNeonAuth").mockResolvedValueOnce("neon-eddsa-jwt-token");
+    vi.spyOn(authService, "exchangeNeonAuthSession").mockResolvedValueOnce({
+      access_token: "locdoct-exchanged-jwt",
+      token_type: "bearer",
+      expires_in: 900,
+      user: {
+        id: "user-neon-1",
+        email: "neon@example.com",
+        phone: "+919000000099",
+        role: "PATIENT",
+        is_active: true,
+        email_verified_at: new Date().toISOString(),
+        created_at: new Date().toISOString(),
+      },
+    });
+
+    renderApp(["/login"]);
+
+    await user.type(screen.getByLabelText("Email address"), "neon@example.com");
+    await user.type(screen.getByLabelText("Password"), "Password123");
+    await user.click(screen.getByRole("button", { name: "Sign in with Neon Auth" }));
+
+    expect(await screen.findByRole("heading", { name: "Patient Dashboard" })).toBeInTheDocument();
+    expect(neonAuthLib.signInWithNeonAuth).toHaveBeenCalledWith("neon@example.com", "Password123");
+    expect(authService.exchangeNeonAuthSession).toHaveBeenCalledWith({
+      neon_token: "neon-eddsa-jwt-token",
+    });
   });
 });

@@ -12,7 +12,7 @@ class Settings(BaseSettings):
     """Central runtime configuration for the LOCDOCT backend."""
 
     model_config = SettingsConfigDict(
-        env_file=".env",
+        env_file=("../.env", ".env"),
         env_file_encoding="utf-8",
         extra="ignore",
         case_sensitive=False,
@@ -28,10 +28,15 @@ class Settings(BaseSettings):
 
     # Database (configured via env; never hardcoded with credentials)
     database_url: str | None = Field(default=None)
+    database_url_unpooled: str | None = Field(default=None)
     db_pool_size: int = Field(default=10, ge=1, le=100)
     db_max_overflow: int = Field(default=20, ge=0, le=100)
     db_pool_timeout_seconds: int = Field(default=30, ge=1, le=300)
     db_statement_timeout_ms: int = Field(default=15000, ge=500, le=300000)
+
+    # Neon Auth (Managed Better Auth; optional when external provider disabled)
+    neon_auth_base_url: str | None = Field(default=None)
+    neon_auth_jwks_url: str | None = Field(default=None)
 
     # Redis
     redis_url: str | None = Field(default=None)
@@ -64,7 +69,7 @@ class Settings(BaseSettings):
     max_upload_mb: int = Field(default=10, ge=1, le=50)
     max_photo_upload_mb: int = Field(default=5, ge=1, le=20)
 
-    @field_validator("database_url")
+    @field_validator("database_url", "database_url_unpooled")
     @classmethod
     def normalize_database_url(cls, value: str | None) -> str | None:
         """Normalize managed Postgres URLs for SQLAlchemy's asyncpg driver.

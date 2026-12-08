@@ -44,6 +44,7 @@ describe("LOCDOCT Phase 1 Frontend Foundation", () => {
     );
     expect(screen.getByRole("navigation", { name: "Public navigation" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "LOCDOCT" })).toBeInTheDocument();
+    expect(screen.getByTestId("hero-particles").querySelector("canvas.particles-canvas")).not.toBeNull();
     unmount();
 
     const patient = render(

@@ -25,6 +25,7 @@ from app.modules.auth.schemas import (
     ForgotPasswordRequest,
     LoginRequest,
     MessageResponse,
+    NeonExchangeRequest,
     RegisterRequest,
     ResetPasswordRequest,
     UserOut,
@@ -35,6 +36,7 @@ from app.modules.auth.service import (
     AuthTokenDispatcher,
     LoggingTokenDispatcher,
     authenticate_user,
+    exchange_neon_auth_session,
     logout_all_sessions,
     logout_current_session,
     register_user,
@@ -157,6 +159,28 @@ async def login(
         payload=payload,
         settings=settings,
         redis_client=redis_client,
+        ip_address=client_ip,
+        user_agent=request.headers.get("User-Agent"),
+    )
+    _set_refresh_cookie(response, result.refresh_token, settings)
+    return _to_auth_response(result)
+
+
+@router.post("/neon/exchange", response_model=AuthResponse)
+async def neon_exchange(
+    payload: NeonExchangeRequest,
+    request: Request,
+    response: Response,
+    db: AsyncSession = Depends(get_db),
+    redis_client: Redis | None = Depends(get_redis),
+    settings: Settings = Depends(get_settings_dep),
+) -> AuthResponse:
+    client_ip = get_client_ip(request)
+    await enforce_rate_limit(redis_client, LOGIN_RATE_LIMIT, client_ip)
+    result = await exchange_neon_auth_session(
+        db,
+        payload=payload,
+        settings=settings,
         ip_address=client_ip,
         user_agent=request.headers.get("User-Agent"),
     )

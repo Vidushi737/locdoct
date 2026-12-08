@@ -18,6 +18,7 @@ import {
 import { Link } from "react-router-dom";
 import { APP_CONFIG } from "../../app/config";
 import { DoctorPulseAnimation } from "../../components/DoctorPulseAnimation";
+import Particles from "../../components/Particles";
 import { useAuth } from "../../context/AuthContext";
 
 interface TrustPoint {
@@ -128,25 +129,38 @@ export function HomePage() {
       </div>
 
       {/* Hero */}
-      <section className="relative overflow-hidden rounded-[2rem] border border-teal-100 bg-gradient-to-br from-teal-50 via-white to-emerald-50/70 shadow-sm">
-        <div className="pointer-events-none absolute -right-24 -top-24 h-72 w-72 rounded-full bg-teal-200/30 blur-3xl" />
-        <div className="pointer-events-none absolute -bottom-24 -left-24 h-72 w-72 rounded-full bg-emerald-200/30 blur-3xl" />
+      <section className="relative min-h-[540px] overflow-hidden rounded-[2rem] border border-slate-800/80 bg-gradient-to-br from-slate-950 via-slate-900 to-teal-950 text-white shadow-xl">
+        <div className="pointer-events-none absolute inset-0" data-testid="hero-particles">
+          <Particles
+            particleColors={["#ffffff", "#5eead4", "#2dd4bf"]}
+            particleCount={200}
+            particleSpread={10}
+            speed={0.1}
+            particleBaseSize={100}
+            glow={0.5}
+            twinkle={0.3}
+            moveParticlesOnHover
+            hoverEffect="parallax"
+          />
+        </div>
+        <div className="pointer-events-none absolute -right-24 -top-24 h-72 w-72 rounded-full bg-teal-500/20 blur-3xl" />
+        <div className="pointer-events-none absolute -bottom-24 -left-24 h-72 w-72 rounded-full bg-emerald-500/15 blur-3xl" />
 
-        <div className="relative grid gap-8 p-6 sm:p-8 lg:grid-cols-[1.05fr_0.95fr] lg:items-center lg:p-10">
+        <div className="relative z-10 grid gap-8 p-6 sm:p-8 lg:grid-cols-[1.05fr_0.95fr] lg:items-center lg:p-10">
           <div>
-            <div className="inline-flex items-center gap-2 rounded-full border border-teal-200 bg-white/80 px-3 py-1 text-xs font-semibold text-teal-700 shadow-sm">
+            <div className="inline-flex items-center gap-2 rounded-full border border-teal-400/30 bg-white/10 px-3 py-1 text-xs font-semibold text-teal-200 backdrop-blur-md">
               <span className="relative flex h-2 w-2">
-                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-teal-400 opacity-75 motion-reduce:animate-none" />
-                <span className="relative inline-flex h-2 w-2 rounded-full bg-teal-500" />
+                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-teal-300 opacity-75 motion-reduce:animate-none" />
+                <span className="relative inline-flex h-2 w-2 rounded-full bg-teal-400" />
               </span>
               Built for local care
             </div>
 
-            <h2 className="mt-5 text-3xl font-bold tracking-tight text-slate-900 sm:text-4xl lg:text-[2.75rem] lg:leading-[1.1]">
-              Your health, in <span className="text-teal-600">good hands.</span>
+            <h2 className="mt-5 text-3xl font-bold tracking-tight text-white sm:text-4xl lg:text-[2.75rem] lg:leading-[1.1]">
+              Your health, in <span className="text-teal-300">good hands.</span>
             </h2>
 
-            <p className="mt-4 max-w-xl text-base leading-relaxed text-slate-600">
+            <p className="mt-4 max-w-xl text-base leading-relaxed text-slate-300">
               Find verified doctors near you, see live chamber availability, and book real
               appointments — without phone tag or fake confirmations.
             </p>
@@ -154,35 +168,35 @@ export function HomePage() {
             <div className="mt-7 flex flex-wrap items-center gap-3">
               <Link
                 to="/doctors"
-                className="group inline-flex items-center gap-2 rounded-xl bg-teal-600 px-5 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-teal-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-500 focus-visible:ring-offset-2"
+                className="group inline-flex items-center gap-2 rounded-xl bg-teal-500 px-5 py-3 text-sm font-semibold text-slate-950 shadow-sm shadow-teal-500/20 transition hover:bg-teal-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-300 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-950"
               >
                 Find local doctors
                 <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
               </Link>
               <Link
                 to={isAuthenticated ? dashboardPath : "/register/patient"}
-                className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-5 py-3 text-sm font-semibold text-slate-700 shadow-sm transition hover:border-slate-300 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-500 focus-visible:ring-offset-2"
+                className="inline-flex items-center gap-2 rounded-xl border border-white/20 bg-white/10 px-5 py-3 text-sm font-semibold text-white backdrop-blur-sm transition hover:border-white/30 hover:bg-white/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-300 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-950"
               >
                 {isAuthenticated ? "Open my dashboard" : "Create an account"}
               </Link>
             </div>
 
-            <dl className="mt-8 grid max-w-lg grid-cols-1 gap-3 border-t border-teal-100 pt-6 sm:grid-cols-3">
+            <dl className="mt-8 grid max-w-lg grid-cols-1 gap-3 border-t border-white/15 pt-6 sm:grid-cols-3">
               {trustPoints.map(({ icon: Icon, title, detail }) => (
                 <div key={title} className="flex items-start gap-2.5">
-                  <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white text-teal-600 ring-1 ring-teal-100">
+                  <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white/10 text-teal-300 ring-1 ring-white/15 backdrop-blur-sm">
                     <Icon className="h-4 w-4" />
                   </span>
                   <div>
-                    <dt className="text-xs font-semibold text-slate-800">{title}</dt>
-                    <dd className="mt-0.5 text-xs text-slate-500">{detail}</dd>
+                    <dt className="text-xs font-semibold text-white">{title}</dt>
+                    <dd className="mt-0.5 text-xs text-slate-300">{detail}</dd>
                   </div>
                 </div>
               ))}
             </dl>
           </div>
 
-          <div className="relative">
+          <div className="relative rounded-3xl border border-white/10 bg-white/[0.04] p-3 backdrop-blur-sm">
             <DoctorPulseAnimation />
           </div>
         </div>

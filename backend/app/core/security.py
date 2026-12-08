@@ -6,11 +6,12 @@ import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
+from functools import lru_cache
 
 import jwt
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerifyMismatchError
-from jwt import InvalidTokenError
+from jwt import InvalidTokenError, PyJWKClient, PyJWKClientError
 
 from app.core.config import Settings
 from app.core.errors import ServiceUnavailableError, UnauthorizedError
@@ -132,3 +133,60 @@ def decode_access_token(token: str, settings: Settings) -> AccessTokenClaims:
         ) from exc
 
     return AccessTokenClaims(user_id=user_id, role=role, session_id=session_id)
+
+
+@dataclass(frozen=True)
+class NeonAuthClaims:
+    """Verified identity claims decoded from a Neon Auth JWT."""
+
+    sub: str
+    email: str
+    email_verified: bool
+    name: str | None
+
+
+@lru_cache(maxsize=4)
+def _get_neon_jwk_client(jwks_url: str) -> PyJWKClient:
+    return PyJWKClient(jwks_url, cache_keys=True)
+
+
+def verify_neon_auth_token(token: str, settings: Settings) -> NeonAuthClaims:
+    """Verify an EdDSA/RSA/EC Neon Auth JWT against the configured JWKS endpoint."""
+    if not settings.neon_auth_jwks_url:
+        raise ServiceUnavailableError(
+            code="NEON_AUTH_NOT_CONFIGURED",
+            message="Neon Auth JWKS URL is not configured.",
+        )
+
+    try:
+        signing_key = _get_neon_jwk_client(settings.neon_auth_jwks_url).get_signing_key_from_jwt(
+            token
+        )
+        payload = jwt.decode(
+            token,
+            signing_key.key,
+            algorithms=["EdDSA", "RS256", "ES256"],
+            options={"verify_aud": False, "require": ["sub", "exp"]},
+        )
+    except (PyJWKClientError, InvalidTokenError) as exc:
+        raise UnauthorizedError(
+            code="INVALID_NEON_TOKEN",
+            message="Invalid or expired Neon Auth token.",
+        ) from exc
+
+    email = str(payload.get("email") or "").strip().lower()
+    sub = str(payload.get("sub") or "").strip()
+    if not email or not sub:
+        raise UnauthorizedError(
+            code="INVALID_NEON_TOKEN",
+            message="Neon Auth token is missing required subject or email claims.",
+        )
+
+    raw_name = payload.get("name")
+    name = " ".join(str(raw_name).strip().split()) if raw_name else None
+    return NeonAuthClaims(
+        sub=sub,
+        email=email,
+        email_verified=bool(payload.get("email_verified", False)),
+        name=name or None,
+    )

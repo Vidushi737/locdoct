@@ -12,6 +12,20 @@ from app.core.security import UserRole
 _PHONE_RE = re.compile(r"^\+?[0-9]{8,15}$")
 
 
+def _normalize_phone_number(value: str) -> str:
+    cleaned = re.sub(r"[\s\-()]", "", value.strip())
+    if not _PHONE_RE.match(cleaned):
+        raise ValueError("Phone number must contain 8 to 15 digits (optional leading '+').")
+    return cleaned
+
+
+def _normalize_full_name(value: str) -> str:
+    cleaned = " ".join(value.strip().split())
+    if len(cleaned) < 2:
+        raise ValueError("Full name must be at least 2 characters.")
+    return cleaned
+
+
 def _validate_password_strength(value: str) -> str:
     if len(value) < 8 or len(value) > 128:
         raise ValueError("Password must be between 8 and 128 characters.")
@@ -36,18 +50,12 @@ class RegisterRequest(BaseModel):
     @field_validator("phone")
     @classmethod
     def normalize_phone(cls, value: str) -> str:
-        cleaned = re.sub(r"[\s\-()]", "", value.strip())
-        if not _PHONE_RE.match(cleaned):
-            raise ValueError("Phone number must contain 8 to 15 digits (optional leading '+').")
-        return cleaned
+        return _normalize_phone_number(value)
 
     @field_validator("full_name")
     @classmethod
     def normalize_name(cls, value: str) -> str:
-        cleaned = " ".join(value.strip().split())
-        if len(cleaned) < 2:
-            raise ValueError("Full name must be at least 2 characters.")
-        return cleaned
+        return _normalize_full_name(value)
 
     @field_validator("password")
     @classmethod
@@ -94,6 +102,25 @@ class VerifyEmailRequest(BaseModel):
     """Verify email address using a single-use token."""
 
     token: str = Field(min_length=10, max_length=256)
+
+
+class NeonExchangeRequest(BaseModel):
+    """Exchange a Neon Auth JWT for a LOCDOCT session and role-scoped profile."""
+
+    neon_token: str = Field(min_length=16, max_length=8192)
+    role: UserRole | None = None
+    phone: str | None = Field(default=None, min_length=8, max_length=20)
+    full_name: str | None = Field(default=None, min_length=2, max_length=160)
+
+    @field_validator("phone")
+    @classmethod
+    def normalize_phone(cls, value: str | None) -> str | None:
+        return _normalize_phone_number(value) if value is not None else None
+
+    @field_validator("full_name")
+    @classmethod
+    def normalize_name(cls, value: str | None) -> str | None:
+        return _normalize_full_name(value) if value is not None else None
 
 
 class UserOut(BaseModel):

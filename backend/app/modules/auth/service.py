@@ -25,6 +25,7 @@ from app.core.security import (
     hash_password,
     hash_token,
     password_needs_rehash,
+    verify_neon_auth_token,
     verify_password,
 )
 from app.modules.audit.service import record_audit_log
@@ -34,7 +35,7 @@ from app.modules.auth.models import (
     User,
     UserSession,
 )
-from app.modules.auth.schemas import LoginRequest, RegisterRequest
+from app.modules.auth.schemas import LoginRequest, NeonExchangeRequest, RegisterRequest
 from app.modules.doctors.models import Doctor
 from app.modules.patients.models import Patient
 
@@ -131,6 +132,19 @@ async def _issue_email_verification_token(
     await dispatcher.send_email_verification(email=user.email, token=raw_token)
 
 
+async def _create_role_profile(db: AsyncSession, *, user: User, full_name: str) -> None:
+    if user.role == UserRole.PATIENT.value:
+        db.add(Patient(user_id=user.id, full_name=full_name))
+    else:
+        db.add(
+            Doctor(
+                user_id=user.id,
+                full_name=full_name,
+                verification_status="PENDING",
+            )
+        )
+
+
 async def register_user(
     db: AsyncSession,
     *,
@@ -173,16 +187,7 @@ async def register_user(
             message="An account with that email or phone number already exists.",
         ) from exc
 
-    if role == UserRole.PATIENT:
-        db.add(Patient(user_id=user.id, full_name=payload.full_name))
-    else:
-        db.add(
-            Doctor(
-                user_id=user.id,
-                full_name=payload.full_name,
-                verification_status="PENDING",
-            )
-        )
+    await _create_role_profile(db, user=user, full_name=payload.full_name)
 
     auth_result = await _create_session_and_tokens(
         db,
@@ -610,3 +615,105 @@ async def resend_verification_email(
         db, user=user, settings=settings, dispatcher=dispatcher
     )
     await db.commit()
+
+
+async def exchange_neon_auth_session(
+    db: AsyncSession,
+    *,
+    payload: NeonExchangeRequest,
+    settings: Settings,
+    ip_address: str | None,
+    user_agent: str | None,
+) -> AuthResult:
+    """Verify a Neon Auth JWT via JWKS and return a LOCDOCT role-scoped session."""
+    claims = verify_neon_auth_token(payload.neon_token, settings)
+    now = _utcnow()
+
+    stmt = select(User).where(User.email == claims.email, User.deleted_at.is_(None))
+    user = (await db.execute(stmt)).scalar_one_or_none()
+
+    if user is not None:
+        if not user.is_active:
+            raise UnauthorizedError(
+                code="INACTIVE_USER",
+                message="User account is inactive.",
+            )
+        if claims.email_verified and user.email_verified_at is None:
+            user.email_verified_at = now
+        auth_result = await _create_session_and_tokens(
+            db,
+            user=user,
+            settings=settings,
+            ip_address=ip_address,
+            user_agent=user_agent,
+        )
+        await record_audit_log(
+            db,
+            action="AUTH_NEON_EXCHANGE_SUCCESS",
+            resource_type="user",
+            actor_user_id=user.id,
+            resource_id=user.id,
+            metadata={"neon_sub": claims.sub},
+            ip_address=ip_address,
+        )
+        await db.commit()
+        await db.refresh(user)
+        return auth_result
+
+    if payload.role is None or not payload.phone:
+        raise BadRequestError(
+            code="NEON_ONBOARDING_DETAILS_REQUIRED",
+            message="Role and phone number are required for first-time Neon Auth registration.",
+        )
+
+    existing_phone = (
+        await db.execute(
+            select(User.id).where(User.phone == payload.phone, User.deleted_at.is_(None))
+        )
+    ).first()
+    if existing_phone is not None:
+        raise ConflictError(
+            code="EMAIL_OR_PHONE_EXISTS",
+            message="An account with that email or phone number already exists.",
+        )
+
+    user = User(
+        email=claims.email,
+        phone=payload.phone,
+        password_hash=hash_password(generate_opaque_token(32)),
+        role=payload.role.value,
+        is_active=True,
+        email_verified_at=now if claims.email_verified else None,
+    )
+    db.add(user)
+    try:
+        await db.flush()
+    except IntegrityError as exc:
+        await db.rollback()
+        raise ConflictError(
+            code="EMAIL_OR_PHONE_EXISTS",
+            message="An account with that email or phone number already exists.",
+        ) from exc
+
+    resolved_name = payload.full_name or claims.name or claims.email.split("@")[0]
+    await _create_role_profile(db, user=user, full_name=resolved_name)
+
+    auth_result = await _create_session_and_tokens(
+        db,
+        user=user,
+        settings=settings,
+        ip_address=ip_address,
+        user_agent=user_agent,
+    )
+    await record_audit_log(
+        db,
+        action="AUTH_NEON_REGISTER_SUCCESS",
+        resource_type="user",
+        actor_user_id=user.id,
+        resource_id=user.id,
+        metadata={"role": payload.role.value, "neon_sub": claims.sub},
+        ip_address=ip_address,
+    )
+    await db.commit()
+    await db.refresh(user)
+    return auth_result
