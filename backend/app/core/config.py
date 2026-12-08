@@ -2,8 +2,9 @@
 
 from functools import lru_cache
 from typing import Literal
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
-from pydantic import Field, field_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -54,31 +55,69 @@ class Settings(BaseSettings):
     # Storage
     storage_backend: Literal["local", "s3"] = Field(default="local")
     local_storage_path: str = Field(default="/var/lib/locdoct/storage")
+    s3_bucket: str | None = Field(default=None)
+    s3_endpoint_url: str | None = Field(default=None)
+    s3_region: str = Field(default="us-east-1")
+    s3_access_key_id: str | None = Field(default=None)
+    s3_secret_access_key: str | None = Field(default=None)
+    s3_prefix: str = Field(default="")
     max_upload_mb: int = Field(default=10, ge=1, le=50)
     max_photo_upload_mb: int = Field(default=5, ge=1, le=20)
 
     @field_validator("database_url")
     @classmethod
     def normalize_database_url(cls, value: str | None) -> str | None:
-        """Force the asyncpg driver for managed Postgres URLs.
+        """Normalize managed Postgres URLs for SQLAlchemy's asyncpg driver.
 
-        Render and several other platforms provide ``postgresql://`` (or the
-        Heroku-style ``postgres://``) URLs. SQLAlchemy's async engine requires
-        an async driver in the scheme, so normalise it here instead of asking
-        operators to edit the value in the dashboard.
+        Render and Neon provide ``postgresql://`` (or the Heroku-style
+        ``postgres://``) URLs. SQLAlchemy's async engine requires an async
+        driver in the scheme, and asyncpg expects ``ssl`` rather than the
+        libpq-style ``sslmode``. Neon also appends ``channel_binding``, which
+        asyncpg does not implement, so drop it while keeping TLS required.
         """
         if not value:
             return value
         value = value.strip()
         for prefix in ("postgres://", "postgresql://"):
             if value.startswith(prefix):
-                return f"postgresql+asyncpg://{value[len(prefix):]}"
-        return value
+                value = f"postgresql+asyncpg://{value[len(prefix):]}"
+                break
+
+        parts = urlsplit(value)
+        if not parts.query:
+            return value
+
+        query = dict(parse_qsl(parts.query, keep_blank_values=True))
+        sslmode = query.pop("sslmode", None)
+        query.pop("channel_binding", None)
+        if sslmode and "ssl" not in query:
+            query["ssl"] = sslmode
+
+        return urlunsplit(parts._replace(query=urlencode(query)))
 
     @field_validator("log_level")
     @classmethod
     def normalize_log_level(cls, value: str) -> str:
         return value.upper()
+
+    @model_validator(mode="after")
+    def validate_s3_storage(self) -> "Settings":
+        """Fail fast when S3 is selected without the required connection settings."""
+        if self.storage_backend != "s3":
+            return self
+
+        required = {
+            "S3_BUCKET": self.s3_bucket,
+            "S3_ENDPOINT_URL": self.s3_endpoint_url,
+            "S3_ACCESS_KEY_ID": self.s3_access_key_id,
+            "S3_SECRET_ACCESS_KEY": self.s3_secret_access_key,
+        }
+        missing = [name for name, value in required.items() if not value]
+        if missing:
+            raise ValueError(
+                "STORAGE_BACKEND=s3 requires: " + ", ".join(sorted(missing))
+            )
+        return self
 
 
 @lru_cache

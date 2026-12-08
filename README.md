@@ -40,26 +40,18 @@
 
 The production topology is:
 
-- **Frontend:** Vercel (`frontend/` is the project root). `frontend/vercel.json` proxies `/api` and `/health` to the backend.
-- **Backend, worker, PostgreSQL/PostGIS, Redis, TLS:** one Oracle Cloud **Always Free** ARM VM running `docker-compose.prod.yml` behind Caddy.
+- **Frontend:** Vercel (`frontend/` is the project root). `frontend/vercel.json` proxies `/api` and `/health` to Render.
+- **API + rate limiting:** Render free Docker web service + free Key Value, defined in `render.yaml`.
+- **Database + private uploads:** Neon free PostgreSQL/PostGIS and Neon Object Storage (S3-compatible).
 
-The full zero-cost runbook is in [docs/08-deployment.md](docs/08-deployment.md#6-free-always-on-deployment--vercel--oracle-cloud-always-free). In short:
+The full zero-cost runbook is in [docs/08-deployment.md](docs/08-deployment.md#6-free-deployment--vercel--render--neon). In short:
 
-```bash
-# On the VM, from /opt/locdoct/app
-cp .env.production.example .env.production   # fill in secrets + DuckDNS domain
-chmod 600 .env.production
-./deploy/update.sh
-```
+1. Create a Neon project in Singapore, copy the **direct** connection string, and create a private object-storage bucket plus a `storage:read`/`storage:write` credential.
+2. In Render, create a **Blueprint** from this repo. Enter the Neon database URL and the five `S3_*` values when prompted.
+3. Render builds `backend/Dockerfile`, runs migrations via `backend/start.sh`, and serves `https://locdoct-api.onrender.com`.
+4. Push a change to `main`; Render redeploys automatically.
 
-Ongoing deploys after a `git push`:
-
-```bash
-ssh ubuntu@<vm-ip>
-cd /opt/locdoct/app && ./deploy/update.sh
-```
-
-Daily database + upload backups: `./deploy/backup.sh` (see section 6.9 of the deployment guide).
+The free plan sleeps after 15 minutes idle, so the first request may take up to a minute. The database and uploaded files persist on Neon.
 
 ## Documentation
 

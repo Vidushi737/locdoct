@@ -35,6 +35,7 @@ COPY --from=builder /opt/venv /opt/venv
 COPY --chown=locdoct:locdoct alembic.ini ./
 COPY --chown=locdoct:locdoct alembic ./alembic
 COPY --chown=locdoct:locdoct app ./app
+COPY --chown=locdoct:locdoct start.sh ./start.sh
 
 USER locdoct
 

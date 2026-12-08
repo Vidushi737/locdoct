@@ -5,36 +5,33 @@
 | Environment | Purpose | Characteristics |
 |---|---|---|
 | `development` | Local engineering via Docker Compose | Hot-reload optional, Mailpit for SMTP capture, local private storage volume, OpenAPI docs enabled. |
-| `staging` | Pre-production verification | Mirrors prod containers, TLS reverse proxy, managed/containerized Postgres + Redis, restricted OpenAPI. |
-| `production` | Live patient & doctor traffic | Vercel frontend + Oracle Cloud Always Free VM (Ubuntu, Docker, Caddy TLS), self-hosted Postgres/PostGIS + Redis, non-root containers, OpenAPI docs disabled, automated backups. |
+| `staging` | Pre-production verification | Mirrors production containers; use a separate Neon branch/project and a separate Render service. |
+| `production` | Live patient & doctor traffic | Vercel frontend, Render free Docker web service, Render free Key Value, Neon free PostgreSQL/PostGIS, Neon Object Storage. OpenAPI docs disabled. |
 
 ---
 
-## 2. Container Topology
+## 2. Production Topology
 
-### Development (`docker-compose.yml`)
-
-| Service | Image / Build | Port | Healthcheck |
+| Component | Provider | Plan | Notes |
 |---|---|---|---|
-| `db` | `postgis/postgis:16-3.4-alpine` | `5432` | `pg_isready -U $POSTGRES_USER -d $POSTGRES_DB` |
-| `redis` | `redis:7-alpine` | `6379` | `redis-cli ping` |
-| `backend` | `backend/Dockerfile` (non-root) | `8000` | `GET http://127.0.0.1:8000/health/ready` |
-| `worker` | `backend/Dockerfile` (non-root, ARQ entrypoint) | — | Python heartbeat / Redis ping check |
-| `frontend` | `frontend/Dockerfile` (Nginx non-root) | `3000 -> 8080` | `GET http://127.0.0.1:8080/healthz` |
+| Frontend | Vercel | Hobby (free) | Static SPA. `frontend/vercel.json` proxies `/api` and `/health` to Render. |
+| API | Render | Free web service | Docker image from `backend/Dockerfile`; runs `backend/start.sh`; sleeps after 15 minutes of inactivity. |
+| Rate limiting / cache | Render | Free Key Value | 25 MB, Redis-compatible, internal-only URL, data lost on restart. |
+| Database | Neon | Free | PostgreSQL + PostGIS. 1 GB storage, scale-to-zero after 5 minutes, no 30-day expiry. |
+| Private uploads | Neon Object Storage | Free | S3-compatible bucket, 5 GB per project. Doctor photos and verification documents survive Render restarts. |
 
-### Production (`docker-compose.prod.yml`)
+Request flow:
 
-| Service | Image / Build | Public? | Notes |
-|---|---|---|---|
-| `db` | `imresamu/postgis:16-3.4-alpine` | No | Multi-arch (ARM64 + amd64); PostGIS 16-3.4. |
-| `redis` | `redis:7-alpine` | No | AOF persistence, `noeviction` for the ARQ queue. |
-| `migrate` | `backend/Dockerfile` | No | One-shot `alembic upgrade head`; blocks backend/worker until it exits 0. |
-| `backend` | `backend/Dockerfile` (non-root) | No | Reached only by Caddy on the Docker network. |
-| `worker` | `backend/Dockerfile` (non-root) | No | `python -m app.workers.main`. |
-| `caddy` | `caddy:2-alpine` | **80/443** | Automatic Let's Encrypt TLS, reverse proxy for `/api/*` and `/health/*`. |
-| frontend | Vercel | Yes | Static SPA; rewrites `/api` and `/health` to the VM. |
+```text
+Browser → https://locdoct.vercel.app
+        → Vercel rewrite /api/*, /health/*
+        → https://locdoct-api.onrender.com
+        → Neon Postgres (public TLS, direct endpoint)
+        → Neon Object Storage (S3 API, path-style)
+        → Render Key Value (private network)
+```
 
-Both `backend` and `worker` wait for `db` and `redis` to be healthy and for `migrate` to complete successfully.
+The browser never calls Render or Neon directly, so refresh cookies remain first-party and no CORS changes are needed.
 
 ---
 
@@ -61,169 +58,145 @@ docker compose exec backend alembic upgrade head
 docker compose exec db psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "SELECT postgis_version();"
 ```
 
-### Production
+### Production (Render)
 
-See [section 6](#6-free-always-on-deployment--vercel--oracle-cloud-always-free). The short version:
+`backend/start.sh` runs on every container start:
 
-```bash
-cd /opt/locdoct/app
-./deploy/update.sh
+```sh
+alembic upgrade head
+exec uvicorn app.main:app --host 0.0.0.0 --port "${PORT:-8000}"
 ```
+
+The free plan runs one container, so migrations cannot race. Never edit a migration that has already run; add a new revision. Migrations are idempotent and run again on cold starts/restarts.
 
 ---
 
 ## 4. Backup & Restore Strategy
 
-- **Database:** `deploy/backup.sh` runs `pg_dump --format=custom` daily and keeps 14 days locally. Copy dumps off the VM (Oracle Object Storage gives 20 GB free; Cloudflare R2 gives 10 GB free) before relying on them. Phase 10 formalizes off-site retention and a tested restore drill.
-- **Private file storage:** `deploy/backup.sh` archives the `private_storage` Docker volume. The VM's block volume also gets free Oracle volume backups (five total, boot + block combined).
-- **Restore verification:** Phase 10 includes a repeatable runbook that restores a dump into a scratch PostgreSQL+PostGIS instance, runs `alembic current`, and verifies row counts.
+- **Database:** Neon Free includes 6 hours of instant restore (up to 1 GB of changes) and one manual snapshot. Before risky migrations, create a manual snapshot in the Neon Console. For off-platform backups, run `pg_dump` against the **direct** connection string (not the `-pooler` host):
+  ```bash
+  pg_dump "postgresql://USER:PASSWORD@ep-...neon.tech/neondb?sslmode=require" \
+    --format=custom --file="locdoct-$(date +%F).dump"
+  ```
+- **Private files:** Neon Object Storage objects are durable and branch with the project. There are no scheduled object backups on the free plan, so periodically copy the bucket somewhere independent (for example `aws s3 sync` to Cloudflare R2) or take a Neon branch/snapshot before large changes. Phase 10 formalizes off-site retention.
+- **Redis:** Free Render Key Value is in-memory and holds only rate-limit counters and cache entries. Nothing there needs backup.
+- **Restore verification:** Phase 10 includes a repeatable restore drill into a scratch Neon branch, `alembic current`, and row-count checks.
 
 ---
 
 ## 5. Graceful Shutdown & Timeouts
 
-- FastAPI lifespan disposes the async SQLAlchemy engine (`await engine.dispose()`) and closes the Redis connection pool on SIGTERM/SIGINT.
-- Database connections enforce `DB_POOL_TIMEOUT_SECONDS` and PostgreSQL `statement_timeout` (`DB_STATEMENT_TIMEOUT_MS`) to prevent hung workers under load.
-- Compose gives the API a 30-second stop grace period.
+- FastAPI lifespan disposes the async SQLAlchemy engine and closes the Redis connection pool on SIGTERM/SIGINT.
+- `DB_POOL_TIMEOUT_SECONDS` and PostgreSQL `statement_timeout` (`DB_STATEMENT_TIMEOUT_MS`) prevent hung requests.
+- Render sends SIGTERM and allows 30 seconds for shutdown (`maxShutdownDelaySeconds`).
+- Neon closes idle computes after 5 minutes; the next query wakes the database in roughly a second. Connections use `pool_pre_ping`, so stale connections are replaced.
 
 ---
 
-## 6. Free, Always-On Deployment — Vercel + Oracle Cloud Always Free
+## 6. Free Deployment — Vercel + Render + Neon
 
-This is the recommended zero-cost topology: the frontend stays on Vercel, and the entire backend (API, worker, PostgreSQL + PostGIS, Redis, TLS) runs on one Oracle Cloud Always Free ARM VM. There are no trial credits, no 30-day database expiry, no cold starts, and uploads persist on the VM's disk.
+This is the current production setup. It costs $0/month within the providers' free allowances. It is not "always on": Render sleeps idle services and Neon suspends idle computes.
 
-### 6.1 Why this topology
+### 6.1 Free-tier limits and honest caveats
 
-| Option | Cost | Always on? | Database lifetime | Background worker | Upload persistence |
-|---|---|---|---|---|---|
-| **Oracle Cloud Always Free (this guide)** | **$0** | **Yes** | **Life of account** | **Yes** | **Yes (disk + backups)** |
-| Render free + Neon free | $0 | No (API sleeps after 15 min) | No expiry on Neon | No (Render workers are paid-only) | Needs S3/R2 |
-| Render paid | ~$20/mo | Yes | Permanent | Yes | Yes |
+| Resource | Free allowance | Important limitation |
+|---|---|---|
+| Render web service | 0.1 CPU / 512 MB, 750 instance hours/month | Sleeps after 15 minutes idle; ~1 minute cold start; ephemeral disk; no shell, scaling, or one-off jobs. |
+| Render Key Value | 25 MB, 50 connections | In-memory only; data lost on restart; one free instance per workspace. |
+| Neon Postgres | 1 GB storage, 100 CU-hours/project/month, 5 GB egress | Scale-to-zero after 5 minutes; 6-hour restore window; no expiry, but compute stops until next month if CU-hours run out. |
+| Neon Object Storage | 5 GB/project | Shares the project's 5 GB/month egress; no CDN; bucket branch-scoped. |
+| Vercel Hobby | Static hosting + rewrites | Non-commercial use only. |
 
-**Honest caveats:**
-
-- Oracle requires a credit/debit card for identity verification. Always Free resources are not charged; a temporary small authorization hold may appear.
-- A1 capacity can be temporarily unavailable in a region (“out of host capacity”). Retry or try another availability domain.
-- Oracle may reclaim Always Free VMs that are idle for 7 days (CPU 95th percentile <20% **and** network <20% **and**, for A1, memory <20%). Allocating 4 GB and running this stack (~1.5–2 GB used) keeps memory above 20%; keep an uptime monitor on the API as well.
-- You are the system administrator: OS patches, backups, TLS renewal (Caddy automates TLS), and monitoring are your responsibility until Phase 10 hardens operations.
-- Always Free is fine for development and early production. It is not a substitute for the security/compliance work in Phase 10.
+- Data in Neon Postgres and Neon Object Storage persists across Render restarts. The Render filesystem does not; that is why uploads use S3.
+- The first request after Render sleeps can take 30–90 seconds. Through the Vercel proxy it may return a gateway timeout before Render wakes; retry or hit the Render URL directly once.
+- Render free workers are not available. Phase 9 background jobs (email reminders, cleanup) need a paid Render worker, an external scheduler, or a cron-triggered endpoint. The API itself does not need the worker.
+- Render blocks outbound SMTP ports 25/465/587 on free services. Use an HTTPS email API (for example Resend or Brevo) for Phase 9.
+- Free tiers can change. Re-check limits before relying on this for a real clinic.
 
 ### 6.2 Prerequisites
 
-- Oracle Cloud account (free sign-up).
-- A free [DuckDNS](https://www.duckdns.org) subdomain, or an `sslip.io` hostname (no signup).
-- SSH key pair for the VM.
-- The repo pushed to GitHub (private is fine; the VM needs a deploy key or token to clone it).
+- GitHub repository containing this project on the default branch (`render.yaml` must be visible to Render).
+- [Render](https://dashboard.render.com/register) account.
+- [Neon](https://console.neon.tech/signup) account.
+- Vercel project already deployed (the frontend is live at `https://locdoct.vercel.app`).
 
-### 6.3 Create the Oracle VM
+### 6.3 Create the Neon database
 
-1. Sign in to Oracle Cloud. Choose the **home region closest to your users** (for India: Mumbai or Hyderabad; Singapore is also close). Always Free resources must live in the home region, and the home region cannot be changed later.
-2. Go to **Compute → Instances → Create instance**.
-3. Configure:
-   - **Image:** Canonical Ubuntu 24.04 (or 22.04), Always Free-eligible.
-   - **Shape:** `VM.Standard.A1.Flex` — **2 OCPUs, 4 GB RAM** (within the current Always Free allowance of 2 OCPU / 12 GB total).
-   - **Boot volume:** 50 GB (within the 200 GB Always Free block storage).
-   - **Networking:** create/choose a VCN with a public subnet and assign a public IPv4 address.
-   - **SSH keys:** upload your public key.
-4. Create the instance and note its **public IPv4 address**.
-5. If you see “out of host capacity,” try the other availability domain or retry later. Do not upgrade to a paid shape.
-
-### 6.4 Open ports in Oracle
-
-In **Networking → Virtual Cloud Networks → your VCN → Security Lists → Default Security List**, add ingress rules:
-
-| Source | Protocol | Destination port | Purpose |
-|---|---|---|---|
-| `0.0.0.0/0` | TCP | `80` | Let's Encrypt HTTP challenge / HTTP→HTTPS redirect |
-| `0.0.0.0/0` | TCP | `443` | HTTPS API |
-| your IP only | TCP | `22` | SSH (restrict this) |
-
-Do **not** open 5432, 6379, or 8000. Those services are only on the Docker network.
-
-The Ubuntu image also has an iptables firewall. `deploy/oracle-setup.sh` opens 80/443 there; the Oracle security list above is still required.
-
-### 6.5 Point a free hostname at the VM
-
-**DuckDNS (recommended):**
-
-1. Sign in at [duckdns.org](https://www.duckdns.org).
-2. Create a subdomain, e.g. `locdoct-api`, and set its IP to the VM's public IPv4.
-3. Verify from your laptop:
-   ```bash
-   dig +short locdoct-api.duckdns.org
+1. In the Neon Console, create a project:
+   - **Name:** `locdoct`
+   - **Region:** **AWS Asia Pacific (Singapore)** — matches Render's `singapore` region.
+   - **Postgres version:** the current default (16 or newer).
+2. Open **Connect** and turn **Connection pooling off**. Copy the **direct** connection string:
+   ```text
+   postgresql://USER:PASSWORD@ep-...ap-southeast-1.aws.neon.tech/neondb?sslmode=require&channel_binding=require
    ```
-   It must return the VM's IP before Caddy starts.
+   Do **not** use the host containing `-pooler`: migrations and the app's session `statement_timeout` need a direct session. One free Render instance does not need PgBouncer.
+3. Keep the string for Render. The backend automatically converts `postgresql://` to `postgresql+asyncpg://`, maps `sslmode=require` to asyncpg's `ssl=require`, and removes `channel_binding` (which asyncpg does not support).
+4. Optional but recommended: open the Neon **SQL Editor** and confirm the required extensions are available before deploying:
+   ```sql
+   CREATE EXTENSION IF NOT EXISTS postgis;
+   CREATE EXTENSION IF NOT EXISTS btree_gist;
+   CREATE EXTENSION IF NOT EXISTS pgcrypto;
+   CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
+   CREATE EXTENSION IF NOT EXISTS citext;
+   CREATE EXTENSION IF NOT EXISTS pg_trgm;
+   ```
+   Migration `0001_enable_extensions` runs the same statements. PostGIS is supported on Neon.
 
-**No-signup alternative — sslip.io:** if the public IP is `140.238.1.2`, use `140-238-1-2.sslip.io` (replace dots with dashes). Then set `DOMAIN` accordingly.
+### 6.4 Create the Neon Object Storage bucket
 
-If the VM's public IP ever changes, update DuckDNS (or change `DOMAIN` + `frontend/vercel.json`) and run `./deploy/update.sh`.
+1. In the Neon Console, open your project and branch, then the **Object storage** tab.
+2. Click **New bucket**:
+   - **Name:** `locdoct-private`
+   - **Access level:** **Private**
+3. Open **Connect → Storage** (or **Settings → Credentials**) and create a credential with both `storage:read` and `storage:write`. Copy the values immediately; the secret is shown once.
+4. Map them to Render:
 
-### 6.6 Bootstrap the VM
+   | Neon value | Render variable |
+   |---|---|
+   | Bucket name | `S3_BUCKET` (`locdoct-private`) |
+   | `AWS_ENDPOINT_URL_S3` | `S3_ENDPOINT_URL` |
+   | `AWS_ACCESS_KEY_ID` | `S3_ACCESS_KEY_ID` |
+   | `AWS_SECRET_ACCESS_KEY` | `S3_SECRET_ACCESS_KEY` |
+   | `AWS_REGION` (Singapore: `ap-southeast-1`) | `S3_REGION` |
 
-```bash
-# On your laptop: connect to the VM
-ssh ubuntu@<VM_PUBLIC_IP>
+The backend uses path-style S3 addressing, which Neon requires, and only stores private objects. Downloads still go through the authenticated API.
 
-# On the VM: install git, prepare the app directory, clone the repo
-sudo apt-get update && sudo apt-get install -y git
-sudo mkdir -p /opt/locdoct
-sudo chown "$USER":"$USER" /opt/locdoct
-git clone <your-repo-url> /opt/locdoct/app
-cd /opt/locdoct/app
+### 6.5 Deploy the Render Blueprint
 
-# Install Docker, swap, firewall rules, unattended upgrades
-./deploy/oracle-setup.sh
+1. Push the repo to GitHub. `render.yaml` at the repo root defines:
+   - `locdoct-api`: free Docker web service in Singapore.
+   - `locdoct-redis`: free Key Value instance, internal-only.
+2. In the Render Dashboard, click **New → Blueprint**, connect the repository, and apply.
+3. Render prompts for the values marked `sync: false`:
+   - `DATABASE_URL` — the Neon **direct** connection string.
+   - `S3_BUCKET` — `locdoct-private`.
+   - `S3_ENDPOINT_URL` — the Neon storage endpoint.
+   - `S3_ACCESS_KEY_ID` — Neon token ID.
+   - `S3_SECRET_ACCESS_KEY` — Neon secret access key.
+   `JWT_SECRET_KEY` is generated automatically. `REDIS_URL` is wired from the free Key Value instance.
+4. Apply the Blueprint. The first build creates the Docker image and runs `sh start.sh`, which applies migrations and starts Uvicorn.
+5. Watch the service logs. A successful deploy passes the `/health/ready` check.
+6. Verify:
+   ```bash
+   curl -s https://locdoct-api.onrender.com/health/live
+   curl -s https://locdoct-api.onrender.com/health/ready
+   ```
+   `/health/live` returns 200 immediately. `/health/ready` should return:
+   ```json
+   {"status":"ok","app":"LOCDOCT","checks":{"db":"ok","redis":"ok"},"request_id":"..."}
+   ```
+   The first request after a sleep may take up to a minute. If readiness returns 503, check the Render logs for the failing dependency.
 
-# Log out and back in so the docker group membership applies
-exit
-ssh ubuntu@<VM_PUBLIC_IP>
-docker run --rm hello-world
+**If you prefer not to use the Blueprint:** create a Web Service from the repo, choose **Docker**, Dockerfile path `backend/Dockerfile`, context `backend`, plan **Free**, region **Singapore**, health check `/health/ready`, Docker command `sh start.sh`. Create a free Key Value instance separately and copy its **internal** URL into `REDIS_URL`. Add the same environment variables listed in `render.yaml`.
 
-# Configure production secrets
-cd /opt/locdoct/app
-cp .env.production.example .env.production
-chmod 600 .env.production
-openssl rand -hex 24   # copy into POSTGRES_PASSWORD and DATABASE_URL
-openssl rand -hex 32   # copy into JWT_SECRET_KEY
-nano .env.production
-```
+### 6.6 Point Vercel at Render
 
-In `.env.production`, set at minimum:
-
-- `POSTGRES_PASSWORD` **and** the identical password inside `DATABASE_URL` (use the hex value; it is URL-safe).
-- `JWT_SECRET_KEY`.
-- `DOMAIN` (e.g. `locdoct-api.duckdns.org`).
-- `ACME_EMAIL` (a real address for Let's Encrypt expiry notices).
-- `CORS_ORIGINS` (keep `["https://locdoct.vercel.app"]`, or add your custom frontend domain).
-
-Then build and start everything:
-
-```bash
-./deploy/update.sh
-```
-
-The first build takes a few minutes on the ARM VM. Watch the logs:
-
-```bash
-docker compose --env-file .env.production -f docker-compose.prod.yml logs -f caddy backend
-```
-
-Verify HTTPS directly against the VM:
-
-```bash
-curl -s https://locdoct-api.duckdns.org/health/live
-curl -s https://locdoct-api.duckdns.org/health/ready
-```
-
-Both should return JSON with `"status": "ok"`. If Caddy cannot obtain a certificate, DNS is not pointing at the VM yet or ports 80/443 are still closed.
-
-### 6.7 Point Vercel at the VM
-
-`frontend/vercel.json` in this repo points at `https://locdoct-api.duckdns.org`. If you chose a different DuckDNS/sslip.io hostname, update both rewrite destinations, then:
+`frontend/vercel.json` already proxies to `https://locdoct-api.onrender.com`. If your Render service has a different name, update both rewrite destinations, commit, and push:
 
 ```bash
 git add frontend/vercel.json
-git commit -m "Point frontend API proxy at Oracle backend"
+git commit -m "Point frontend API proxy at Render"
 git push
 ```
 
@@ -233,72 +206,65 @@ Vercel redeploys automatically. Verify the full path:
 curl -s https://locdoct.vercel.app/health/ready
 ```
 
-Then open the site and test register → login → doctor search → appointment. The browser only talks to Vercel, so cookies remain first-party and no CORS changes are needed.
+Then open the site and test register → login → doctor search → appointment → doctor photo/document upload. The browser only talks to Vercel, so cookies remain first-party.
 
-### 6.8 Deploying future phases
+### 6.7 Deploying future phases
 
 ```bash
-# Locally: implement and test a phase
-git add -A && git commit -m "Phase 6: consultations"
+git add -A
+git commit -m "Phase 6: consultations"
 git push
-
-# On the VM
-cd /opt/locdoct/app
-./deploy/update.sh
 ```
 
-`update.sh` pulls, builds, runs `alembic upgrade head` via the one-shot `migrate` service, then restarts backend/worker. There is a few seconds of API downtime while containers are recreated — acceptable for this single-VM setup. Never edit a migration that has already run in production; add a new revision.
+Render redeploys automatically on `main` (`autoDeployTrigger: commit`). `backend/start.sh` applies new migrations before serving traffic. There is a short restart window on the single free instance. Never rewrite a migration that has already run in production.
 
-Optional later: automate this with a GitHub Actions self-hosted runner or a deploy webhook. That is Phase 10 work.
+To use a different branch or disable auto-deploy, change `autoDeployTrigger` in `render.yaml` or use the Render Dashboard.
 
-### 6.9 Backups and maintenance
+### 6.8 Backups and maintenance
 
-```bash
-# Manual backup (database + uploads)
-cd /opt/locdoct/app
-./deploy/backup.sh
+- Before a risky migration, create a manual snapshot in Neon (**Branches → Create snapshot**). Free includes one manual snapshot; delete an old one first if needed.
+- Use Neon's 6-hour instant restore for accidental writes.
+- Run `pg_dump` periodically and store it off Neon (laptop, encrypted cloud drive, or R2). See section 4.
+- Review Render's **Billing → Included usage** monthly; free instance hours and bandwidth are finite.
+- Monitor `https://locdoct-api.onrender.com/health/ready` with a free uptime service. Note that pinging it keeps Render awake and consumes free instance hours; a 10-minute interval stays under 750 hours for a 31-day month, but Neon still scales to zero. Use alerts, not aggressive polling.
+- Rotate `JWT_SECRET_KEY`, Neon database passwords, and S3 credentials if they are ever exposed. Rotating the JWT key logs everyone out. Rotating Neon storage credentials does not affect existing objects.
 
-# Daily at 02:00 UTC
-crontab -e
-# add:
-0 2 * * * /opt/locdoct/app/deploy/backup.sh >> /var/log/locdoct-backup.log 2>&1
-```
-
-- Backups go to `/opt/locdoct/backups` and are pruned after 14 days.
-- Copy backups off the VM regularly. Oracle Object Storage includes 20 GB free; Cloudflare R2 includes 10 GB free.
-- Oracle block volumes include five free backups (boot + block combined). Take a weekly boot-volume backup from the console until Phase 10 implements off-site backups.
-- Ubuntu unattended security upgrades are enabled by `oracle-setup.sh`. Reboot when the kernel requires it (`sudo reboot`), then confirm the stack restarts (`docker compose ... ps`).
-- Monitor `https://locdoct-api.duckdns.org/health/ready` with a free uptime service (UptimeRobot, Better Stack) and set an alert email.
-
-### 6.10 Costs
+### 6.9 Costs
 
 | Item | Cost |
 |---|---|
-| Oracle Cloud Always Free VM (2 OCPU / 12 GB allowance) | $0 |
-| 200 GB block storage, 10 TB/month egress | $0 |
-| DuckDNS subdomain | $0 |
-| Vercel Hobby frontend | $0 |
+| Render free web service | $0 |
+| Render free Key Value | $0 |
+| Neon free Postgres | $0 |
+| Neon Object Storage (5 GB) | $0 |
+| Vercel Hobby | $0 |
 | **Total** | **$0/month** |
 
-Vercel Hobby is for non-commercial projects. If this becomes a commercial clinic product, budget for Vercel Pro (or self-host the frontend on the VM) and Phase 10 hardening.
+Vercel Hobby is non-commercial. A real clinic product needs Vercel Pro (or self-hosting), Render paid compute/worker, and Neon Launch; Phase 10 hardening is also required before handling real patient data.
 
-### 6.11 Troubleshooting
+### 6.10 Troubleshooting
 
 | Symptom | Likely cause | Fix |
 |---|---|---|
-| Caddy cannot get a certificate | DNS not pointing at the VM, or ports 80/443 closed | `dig +short <domain>`; check the Oracle security list and `sudo iptables -L INPUT -n` |
-| Vercel shows `502` / `DNS_HOSTNAME_NOT_FOUND` | `frontend/vercel.json` points at the wrong host | Update both rewrites, push, wait for Vercel |
-| `docker: permission denied` | Docker group not applied | Log out/in, or `newgrp docker` |
-| “out of host capacity” | A1 capacity unavailable in that AD | Retry, try the other AD, or wait |
-| Build fails on ARM | An image lacks ARM64 support | Keep using `imresamu/postgis` and the official multi-arch images; `docker buildx imagetools inspect <image>` to verify |
-| Health check returns 503 | DB or Redis not reachable | `docker compose ... logs db redis backend`; check `DATABASE_URL` and `REDIS_URL` |
-| Login succeeds but refresh loses the session | Using the direct VM URL instead of Vercel, or wrong cookie settings | Use `https://locdoct.vercel.app`; keep `COOKIE_SECURE=true`, `COOKIE_SAMESITE=lax` |
-| Uploads fail with 500 | Disk full or permissions | `df -h`, `docker system df`; the volume is writable by UID 10001 |
-| Worker keeps restarting | Redis unreachable or ARQ misconfigured | `docker compose ... logs worker`; check `REDIS_URL` |
-| Disk filling up | Old images/build cache/backups | `docker image prune -af`, trim `/opt/locdoct/backups` |
-| Can't send email (Phase 9) | Oracle blocks outbound port 25 | Use an email API or SMTP on port 587 (Resend, Brevo, SES, etc.) |
+| Render deploy fails health check | DB or Redis unreachable | Open Render logs; confirm `DATABASE_URL` is the **direct** Neon string and `REDIS_URL` is the internal Key Value URL. |
+| `TypeError: connect() got an unexpected keyword argument 'sslmode'` | Old backend build without URL normalization | Deploy the latest commit; `backend/app/core/config.py` maps `sslmode` to `ssl`. |
+| Neon `password authentication failed` | Password copied incorrectly or contains URL-unsafe characters | Copy the connection string again; percent-encode special characters or reset the role password. |
+| `CREATE EXTENSION postgis` fails | Extension not permitted or wrong database | Run the extension SQL from section 6.3 in the Neon SQL Editor; confirm you are on the project's main branch. |
+| Uploads return 500 | S3 settings missing/wrong | Check `S3_BUCKET`, endpoint, region, key/secret, and that the credential has `storage:write`; bucket must be private. |
+| Uploaded file download returns 404 | Credential is scoped to a different Neon branch | Create the credential on the same branch as the bucket, or on an ancestor branch. |
+| Vercel returns 502/504 for `/api` or `/health` | Render asleep, suspended, or service name changed | Open the Render URL directly; check Render status and the rewrite host in `frontend/vercel.json`. |
+| Login works but refresh loses the session | Calling Render directly instead of Vercel, or wrong cookie flags | Use `https://locdoct.vercel.app`; keep `COOKIE_SECURE=true` and `COOKIE_SAMESITE=lax`. |
+| First request takes ~1 minute | Render free cold start + Neon wake | Expected on the free plan; retry. Paid instances remove both. |
+| Render says free instance hours exhausted | 750 hours used across free web services | Wait for the monthly reset or upgrade the service. |
+| Neon says compute suspended | 100 CU-hours used for the project this month | Wait for the monthly reset or upgrade to Neon Launch. Data is not deleted. |
+| Background emails never send | No free worker; SMTP ports blocked | Add a paid Render worker or external scheduler; use an HTTPS email API for delivery. |
 
-### 6.12 If Oracle is not an option
+### 6.11 Upgrade path
 
-- **Render free + Neon free + Cloudflare R2:** $0, but the API sleeps after 15 minutes, there is no background worker on Render's free plan, and uploads require implementing S3 storage. Fine for a demo, not for “always on.”
-- **Paid Render:** ~$20/month, fully managed, persistent disk, worker, automated migrations. This is the least-ops option if you are willing to pay.
+When the project outgrows free:
+
+- **Render Starter** web service removes sleeping and gives 0.5 CPU / 512 MB; a **Starter worker** runs ARQ jobs. Add a persistent disk only if you move uploads back to local storage.
+- **Neon Launch** adds always-on compute, more storage/egress, 7-day restore history, and no hard 1 GB cap. It is usage-priced with no monthly minimum.
+- **Vercel Pro** is required for commercial use.
+
+The application code does not change for these upgrades; only the Render plan, Neon plan, and environment variables change.

@@ -22,21 +22,23 @@ LOCDOCT is structured as a **modular monolith**: one deployable FastAPI backend 
 Browser (React + Vite SPA)
    │  HTTPS / JSON (+ X-Request-ID)
    ▼
-Reverse Proxy (Nginx in Docker / Caddy or Nginx in Prod)
+Vercel (SPA + reverse proxy for /api and /health)
    ├── /             ──► Static SPA bundle (React)
-   ├── /health/*     ──► FastAPI health probes
-   └── /api/v1/*     ──► FastAPI Application
+   ├── /health/*     ──► Render FastAPI health probes
+   └── /api/v1/*     ──► Render FastAPI Application
                            ├── routers       (thin HTTP layer, Pydantic validation)
                            ├── services      (business rules, transaction boundaries)
                            ├── repositories  (SQLAlchemy 2.0 async data access)
                            ├── schemas       (Pydantic v2 request/response models)
                            └── core          (config, security, logging, errors, deps, rate_limit)
 
-   FastAPI ──► PostgreSQL 16 + PostGIS  (durable state, exclusion constraints, outbox)
-   FastAPI ──► Redis                    (rate limiting, ARQ job queue, short-lived cache)
+   FastAPI ──► Neon PostgreSQL + PostGIS (durable state, exclusion constraints, outbox)
+   FastAPI ──► Render Key Value          (rate limiting, ARQ job queue, short-lived cache)
    Worker  ──► PostgreSQL / Redis / SMTP (outbox dispatcher, scheduled reminders)
-   FastAPI ──► Private File Storage     (local volume in dev, S3-compatible in prod; never public)
+   FastAPI ──► Neon Object Storage       (S3-compatible private uploads; never public)
 ```
+
+Local development uses Nginx in Docker and a private filesystem volume. The background worker is part of the architecture but is deferred on the free Render plan (workers are paid-only there); see [08 — Deployment](08-deployment.md#6-free-deployment--vercel--render--neon).
 
 ---
 

@@ -1,11 +1,17 @@
 """Private file storage, magic-byte validation, and malware-scan hook interface."""
 
+import asyncio
 import hashlib
 import re
 import uuid
 from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
-from typing import Protocol
+from typing import Any, Protocol
+
+import boto3
+from botocore.config import Config
+from botocore.exceptions import ClientError
 
 from app.core.config import Settings
 from app.core.errors import (
@@ -124,9 +130,114 @@ class LocalPrivateStorageBackend:
             target.unlink()
 
 
+class S3PrivateStorageBackend:
+    """Private S3-compatible storage (Neon Object Storage, R2, MinIO, AWS S3)."""
+
+    backend_name = "s3"
+
+    def __init__(
+        self,
+        *,
+        bucket: str,
+        endpoint_url: str,
+        region: str,
+        access_key_id: str,
+        secret_access_key: str,
+        prefix: str = "",
+        client: Any | None = None,
+    ) -> None:
+        self._bucket = bucket
+        self._prefix = prefix.strip("/")
+        self._client = client or boto3.client(
+            "s3",
+            endpoint_url=endpoint_url,
+            region_name=region,
+            aws_access_key_id=access_key_id,
+            aws_secret_access_key=secret_access_key,
+            config=Config(
+                signature_version="s3v4",
+                s3={"addressing_style": "path"},
+                # Neon's S3 API does not need SDK-computed checksums; this also
+                # matches the guidance for presigned uploads.
+                request_checksum_calculation="when_required",
+            ),
+        )
+
+    def _object_key(self, key: str) -> str:
+        clean_key = key.lstrip("/")
+        return f"{self._prefix}/{clean_key}" if self._prefix else clean_key
+
+    async def put_bytes(self, *, key: str, data: bytes) -> None:
+        await asyncio.to_thread(
+            self._client.put_object,
+            Bucket=self._bucket,
+            Key=self._object_key(key),
+            Body=data,
+        )
+
+    async def get_bytes(self, *, key: str) -> bytes:
+        def _read() -> bytes:
+            try:
+                response = self._client.get_object(
+                    Bucket=self._bucket, Key=self._object_key(key)
+                )
+            except ClientError as exc:
+                code = exc.response.get("Error", {}).get("Code")
+                if code in {"NoSuchKey", "NotFound", "404"}:
+                    raise NotFoundError(
+                        code="FILE_NOT_FOUND", message="Stored file not found."
+                    ) from exc
+                raise
+            with response["Body"] as body:
+                return body.read()
+
+        return await asyncio.to_thread(_read)
+
+    async def delete(self, *, key: str) -> None:
+        await asyncio.to_thread(
+            self._client.delete_object,
+            Bucket=self._bucket,
+            Key=self._object_key(key),
+        )
+
+
+@lru_cache(maxsize=8)
+def _build_storage_backend(
+    backend_name: str,
+    local_path: str,
+    s3_bucket: str | None,
+    s3_endpoint_url: str | None,
+    s3_region: str,
+    s3_access_key_id: str | None,
+    s3_secret_access_key: str | None,
+    s3_prefix: str,
+) -> StorageBackend:
+    if backend_name == "s3":
+        # Settings validation guarantees these values when backend_name is s3.
+        assert s3_bucket and s3_endpoint_url and s3_access_key_id and s3_secret_access_key
+        return S3PrivateStorageBackend(
+            bucket=s3_bucket,
+            endpoint_url=s3_endpoint_url,
+            region=s3_region,
+            access_key_id=s3_access_key_id,
+            secret_access_key=s3_secret_access_key,
+            prefix=s3_prefix,
+        )
+    return LocalPrivateStorageBackend(local_path)
+
+
 def get_storage_backend(settings: Settings) -> StorageBackend:
-    """Instantiate configured private storage backend."""
-    return LocalPrivateStorageBackend(settings.local_storage_path)
+    """Return the configured private storage backend, cached per configuration."""
+    return _build_storage_backend(
+        settings.storage_backend,
+        settings.local_storage_path,
+        settings.s3_bucket,
+        settings.s3_endpoint_url,
+        settings.s3_region,
+        settings.s3_access_key_id,
+        settings.s3_secret_access_key,
+        settings.s3_prefix,
+    )
 
 
 async def validate_upload_bytes(

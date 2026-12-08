@@ -6,6 +6,7 @@ from contextlib import asynccontextmanager
 import pytest
 from fastapi import APIRouter
 from httpx import ASGITransport, AsyncClient
+from pydantic import ValidationError
 
 from app.core.config import Settings
 from app.core.errors import ConflictError
@@ -87,6 +88,25 @@ def test_database_url_is_normalized_to_asyncpg() -> None:
 def test_asyncpg_database_url_is_left_unchanged() -> None:
     url = "postgresql+asyncpg://user:pass@db:5432/locdoct"
     assert Settings(_env_file=None, database_url=url).database_url == url
+
+
+def test_neon_database_url_is_normalized_for_asyncpg() -> None:
+    settings = Settings(
+        _env_file=None,
+        database_url=(
+            "postgresql://user:pass@ep-example.ap-southeast-1.aws.neon.tech/neondb"
+            "?sslmode=require&channel_binding=require"
+        ),
+    )
+    assert settings.database_url == (
+        "postgresql+asyncpg://user:pass@ep-example.ap-southeast-1.aws.neon.tech/neondb"
+        "?ssl=require"
+    )
+
+
+def test_s3_storage_requires_complete_configuration() -> None:
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None, storage_backend="s3")
 
 
 async def test_health_live_returns_ok_and_request_id() -> None:
