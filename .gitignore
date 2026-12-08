@@ -1,0 +1,39 @@
+# Environments & secrets
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+htmlcov/
+.coverage
+
+# Node / Frontend
+node_modules/
+frontend/dist/
+frontend/.vite/
+*.tsbuildinfo
+*.local
+
+# Storage / Logs / Runtime
+storage/
+uploads/
+*.log
+
+# OS / Editors
+.DS_Store
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# Tooling session metadata
+.gravitas/

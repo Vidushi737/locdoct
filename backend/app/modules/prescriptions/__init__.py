@@ -1,0 +1,1 @@
+"""prescriptions domain module."""

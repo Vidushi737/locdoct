@@ -1,0 +1,93 @@
+import { createBrowserRouter, type RouteObject } from "react-router-dom";
+import { NotFound } from "../components/NotFound";
+import { ProtectedRoute } from "../components/ProtectedRoute";
+import { RoleRoute } from "../components/RoleRoute";
+import { DoctorLayout } from "../layouts/DoctorLayout";
+import { PatientLayout } from "../layouts/PatientLayout";
+import { PublicLayout } from "../layouts/PublicLayout";
+import { DoctorAppointmentsPage } from "../pages/doctor/DoctorAppointmentsPage";
+import { DoctorChambersPage } from "../pages/doctor/DoctorChambersPage";
+import { DoctorDashboardPage } from "../pages/doctor/DoctorDashboardPage";
+import { DoctorOnboardingPage } from "../pages/doctor/DoctorOnboardingPage";
+import { DoctorSchedulesPage } from "../pages/doctor/DoctorSchedulesPage";
+import { PatientAppointmentsPage } from "../pages/patient/PatientAppointmentsPage";
+import { PatientDashboardPage } from "../pages/patient/PatientDashboardPage";
+import { PatientProfilePage } from "../pages/patient/PatientProfilePage";
+import { DoctorPublicProfilePage } from "../pages/public/DoctorPublicProfilePage";
+import { DoctorSearchPage } from "../pages/public/DoctorSearchPage";
+import { ForgotPasswordPage } from "../pages/public/ForgotPasswordPage";
+import { HomePage } from "../pages/public/HomePage";
+import { LoginPage } from "../pages/public/LoginPage";
+import { PlaceholderPage } from "../pages/public/PlaceholderPage";
+import { RegisterDoctorPage } from "../pages/public/RegisterDoctorPage";
+import { RegisterPatientPage } from "../pages/public/RegisterPatientPage";
+import { ResetPasswordPage } from "../pages/public/ResetPasswordPage";
+import { SystemStatusPage } from "../pages/public/SystemStatusPage";
+import { VerifyEmailPage } from "../pages/public/VerifyEmailPage";
+
+export const appRoutes: RouteObject[] = [
+  {
+    element: <PublicLayout />,
+    children: [
+      { path: "/", element: <HomePage /> },
+      { path: "/status", element: <SystemStatusPage /> },
+      { path: "/login", element: <LoginPage /> },
+      { path: "/register/patient", element: <RegisterPatientPage /> },
+      { path: "/register/doctor", element: <RegisterDoctorPage /> },
+      { path: "/forgot-password", element: <ForgotPasswordPage /> },
+      { path: "/reset-password", element: <ResetPasswordPage /> },
+      { path: "/verify-email", element: <VerifyEmailPage /> },
+      { path: "/doctors", element: <DoctorSearchPage /> },
+      { path: "/doctors/:id", element: <DoctorPublicProfilePage /> },
+      {
+        path: "/medfind",
+        element: (
+          <PlaceholderPage
+            title="MedFind Medicine Discovery"
+            phase={8}
+            description="Honest medicine and pharmacy freshness search arrives in Phase 8."
+          />
+        ),
+      },
+    ],
+  },
+  {
+    element: <ProtectedRoute />,
+    children: [
+      {
+        path: "/patient",
+        element: <RoleRoute allowedRole="PATIENT" />,
+        children: [
+          {
+            element: <PatientLayout />,
+            children: [
+              { path: "dashboard", element: <PatientDashboardPage /> },
+              { path: "profile", element: <PatientProfilePage /> },
+              { path: "appointments", element: <PatientAppointmentsPage /> },
+            ],
+          },
+        ],
+      },
+      {
+        path: "/doctor",
+        element: <RoleRoute allowedRole="DOCTOR" />,
+        children: [
+          {
+            element: <DoctorLayout />,
+            children: [
+              { path: "dashboard", element: <DoctorDashboardPage /> },
+              { path: "onboarding", element: <DoctorOnboardingPage /> },
+              { path: "profile", element: <DoctorOnboardingPage /> },
+              { path: "chambers", element: <DoctorChambersPage /> },
+              { path: "schedules", element: <DoctorSchedulesPage /> },
+              { path: "appointments", element: <DoctorAppointmentsPage /> },
+            ],
+          },
+        ],
+      },
+    ],
+  },
+  { path: "*", element: <NotFound /> },
+];
+
+export const router = createBrowserRouter(appRoutes);

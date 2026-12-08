@@ -1,0 +1,160 @@
+"""Phase 1 foundation tests: config, health probes, request-ID, and error envelope."""
+
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
+import pytest
+from fastapi import APIRouter
+from httpx import ASGITransport, AsyncClient
+
+from app.core.config import Settings
+from app.core.errors import ConflictError
+from app.main import create_app
+
+
+class _HealthyConn:
+    async def execute(self, _stmt: object) -> int:
+        return 1
+
+
+class _HealthyEngine:
+    @asynccontextmanager
+    async def connect(self) -> AsyncIterator[_HealthyConn]:
+        yield _HealthyConn()
+
+    async def dispose(self) -> None:
+        return None
+
+
+class _FailingEngine:
+    @asynccontextmanager
+    async def connect(self) -> AsyncIterator[_HealthyConn]:
+        raise ConnectionRefusedError("db down")
+        yield _HealthyConn()  # pragma: no cover
+
+    async def dispose(self) -> None:
+        return None
+
+
+class _HealthyRedis:
+    async def ping(self) -> bool:
+        return True
+
+    async def aclose(self) -> None:
+        return None
+
+
+class _FailingRedis:
+    async def ping(self) -> bool:
+        raise ConnectionError("redis down")
+
+    async def aclose(self) -> None:
+        return None
+
+
+def _test_settings() -> Settings:
+    return Settings(
+        app_name="LOCDOCT",
+        app_env="test",
+        debug=False,
+        log_level="WARNING",
+        database_url=None,
+        redis_url=None,
+    )
+
+
+def test_settings_loads_defaults_without_hardcoded_secrets(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    monkeypatch.delenv("JWT_SECRET_KEY", raising=False)
+    monkeypatch.setenv("APP_NAME", "LOCDOCT")
+    monkeypatch.setenv("DB_POOL_SIZE", "12")
+    settings = Settings(_env_file=None)
+    assert settings.app_name == "LOCDOCT"
+    assert settings.db_pool_size == 12
+    assert settings.database_url is None
+    assert settings.jwt_secret_key is None
+
+
+async def test_health_live_returns_ok_and_request_id() -> None:
+    app = create_app(_test_settings())
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        resp = await client.get("/health/live", headers={"X-Request-ID": "req-phase1-check"})
+
+    assert resp.status_code == 200
+    assert resp.headers["X-Request-ID"] == "req-phase1-check"
+    body = resp.json()
+    assert body["status"] == "ok"
+    assert body["app"] == "LOCDOCT"
+    assert body["request_id"] == "req-phase1-check"
+
+
+async def test_health_ready_returns_503_when_dependencies_unconfigured_or_down() -> None:
+    app = create_app(_test_settings())
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        resp = await client.get("/health/ready")
+        assert resp.status_code == 503
+        body = resp.json()
+        assert body["status"] == "degraded"
+        assert body["checks"]["db"] == "not configured"
+        assert body["checks"]["redis"] == "not configured"
+
+        # Simulate DB down + Redis up -> still 503
+        app.state.db_engine = _FailingEngine()
+        app.state.redis_client = _HealthyRedis()
+        resp_db_down = await client.get("/health/ready")
+        assert resp_db_down.status_code == 503
+        assert resp_db_down.json()["checks"]["db"] == "ConnectionRefusedError"
+        assert resp_db_down.json()["checks"]["redis"] == "ok"
+
+        # Simulate DB up + Redis down -> 503
+        app.state.db_engine = _HealthyEngine()
+        app.state.redis_client = _FailingRedis()
+        resp_redis_down = await client.get("/health/ready")
+        assert resp_redis_down.status_code == 503
+        assert resp_redis_down.json()["checks"]["db"] == "ok"
+        assert resp_redis_down.json()["checks"]["redis"] == "ConnectionError"
+
+
+async def test_health_ready_returns_200_when_db_and_redis_healthy() -> None:
+    app = create_app(_test_settings())
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        app.state.db_engine = _HealthyEngine()
+        app.state.redis_client = _HealthyRedis()
+        resp = await client.get("/health/ready")
+
+    assert resp.status_code == 200
+    assert resp.json()["status"] == "ok"
+    assert resp.json()["checks"] == {"db": "ok", "redis": "ok"}
+
+
+async def test_error_envelope_shape_for_domain_and_http_errors() -> None:
+    app = create_app(_test_settings())
+    test_router = APIRouter()
+
+    @test_router.get("/boom")
+    async def trigger_conflict() -> None:
+        raise ConflictError(
+            code="APPOINTMENT_SLOT_TAKEN",
+            message="The selected appointment slot is no longer available.",
+        )
+
+    app.include_router(test_router)
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        conflict_resp = await client.get("/boom", headers={"X-Request-ID": "trace-409"})
+        not_found_resp = await client.get("/does-not-exist")
+
+    assert conflict_resp.status_code == 409
+    assert conflict_resp.headers["X-Request-ID"] == "trace-409"
+    assert conflict_resp.json() == {
+        "error": {
+            "code": "APPOINTMENT_SLOT_TAKEN",
+            "message": "The selected appointment slot is no longer available.",
+            "request_id": "trace-409",
+        }
+    }
+
+    assert not_found_resp.status_code == 404
+    nf_body = not_found_resp.json()
+    assert nf_body["error"]["code"] == "NOT_FOUND"
+    assert nf_body["error"]["request_id"] == not_found_resp.headers["X-Request-ID"]

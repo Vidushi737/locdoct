@@ -1,0 +1,371 @@
+export type UserRole = "PATIENT" | "DOCTOR";
+
+export interface ApiErrorEnvelope {
+  error: {
+    code: string;
+    message: string;
+    request_id?: string;
+    details?: unknown;
+  };
+}
+
+export interface NormalizedApiError {
+  status: number;
+  code: string;
+  message: string;
+  requestId?: string;
+}
+
+export interface HealthReadyResponse {
+  status: "ok" | "degraded";
+  app: string;
+  checks: {
+    db: string;
+    redis: string;
+  };
+  request_id?: string;
+}
+
+export interface AuthUser {
+  id: string;
+  email: string;
+  phone: string;
+  role: UserRole;
+  is_active: boolean;
+  email_verified_at: string | null;
+  created_at: string;
+}
+
+export interface AuthResponse {
+  access_token: string;
+  token_type: "bearer";
+  expires_in: number;
+  user: AuthUser;
+}
+
+export interface MessageResponse {
+  message: string;
+}
+
+export type AllergySeverity = "MILD" | "MODERATE" | "SEVERE";
+
+export interface Allergy {
+  id: string;
+  allergen: string;
+  reaction: string | null;
+  severity: AllergySeverity | null;
+  created_at: string;
+}
+
+export interface EmergencyContact {
+  id: string;
+  name: string;
+  relationship: string;
+  phone: string;
+  created_at: string;
+}
+
+export interface PatientProfile {
+  id: string;
+  user_id: string;
+  full_name: string;
+  date_of_birth: string | null;
+  gender: string | null;
+  blood_group: string | null;
+  address_line1: string | null;
+  city: string | null;
+  postal_code: string | null;
+  lat: number | null;
+  lng: number | null;
+  medical_history_summary: string | null;
+  allergies: Allergy[];
+  emergency_contacts: EmergencyContact[];
+  created_at: string;
+  updated_at: string;
+}
+
+export type VerificationStatus = "UNSUBMITTED" | "PENDING" | "VERIFIED" | "REJECTED";
+export type DocumentType = "MEDICAL_REGISTRATION" | "DEGREE_CERTIFICATE" | "GOVT_ID";
+
+export interface DoctorQualification {
+  id: string;
+  degree: string;
+  institution: string;
+  completion_year: number | null;
+  created_at: string;
+}
+
+export interface VerificationDocument {
+  id: string;
+  file_id: string;
+  document_type: string;
+  original_filename: string;
+  mime_type: string;
+  size_bytes: number;
+  submitted_at: string;
+}
+
+export interface DoctorPrivateProfile {
+  id: string;
+  user_id: string;
+  full_name: string;
+  specialization: string;
+  registration_number: string | null;
+  registration_council: string | null;
+  experience_years: number;
+  bio: string | null;
+  photo_file_id: string | null;
+  photo_url: string | null;
+  verification_status: VerificationStatus;
+  is_verified: boolean;
+  verified_at: string | null;
+  verification_notes: string | null;
+  qualifications: DoctorQualification[];
+  verification_documents: VerificationDocument[];
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ChamberPublic {
+  id: string;
+  name: string;
+  address_line1: string;
+  address_line2: string | null;
+  city: string;
+  postal_code: string;
+  lat: number;
+  lng: number;
+  phone: string;
+  consultation_fee: string;
+  currency: string;
+  timezone: string;
+  slot_duration_minutes: number;
+  notes: string | null;
+  is_active: boolean;
+}
+
+export interface Chamber extends ChamberPublic {
+  doctor_id: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ChamberSearchItem extends ChamberPublic {
+  distance_km: number | null;
+}
+
+export interface DoctorPublicProfile {
+  id: string;
+  full_name: string;
+  specialization: string;
+  registration_council: string | null;
+  experience_years: number;
+  bio: string | null;
+  photo_url: string | null;
+  verification_status: VerificationStatus;
+  is_verified: boolean;
+  qualifications: DoctorQualification[];
+  chambers: ChamberPublic[];
+}
+
+export interface DoctorSearchItem {
+  id: string;
+  full_name: string;
+  specialization: string;
+  experience_years: number;
+  photo_url: string | null;
+  verification_status: VerificationStatus;
+  is_verified: boolean;
+  min_fee: string;
+  max_fee: string;
+  currency: string;
+  distance_km: number | null;
+  next_available_slot: null;
+  chambers: ChamberSearchItem[];
+}
+
+export interface PaginatedDoctorSearch {
+  items: DoctorSearchItem[];
+  page: number;
+  limit: number;
+  total: number;
+}
+
+export interface DoctorSearchParams {
+  lat?: number;
+  lng?: number;
+  radius_km?: number;
+  q?: string;
+  specialization?: string;
+  fee_min?: number;
+  fee_max?: number;
+  verified_only?: boolean;
+  sort?: "distance" | "fee" | "experience";
+  page?: number;
+  limit?: number;
+}
+
+export interface VerificationStatusResponse {
+  doctor_id: string;
+  verification_status: VerificationStatus;
+  is_verified: boolean;
+  verified_at: string | null;
+  verification_notes: string | null;
+}
+
+export interface ChamberBreak {
+  id: string;
+  schedule_id: string;
+  start_time: string;
+  end_time: string;
+  label: string | null;
+}
+
+export interface ChamberSchedule {
+  id: string;
+  chamber_id: string;
+  weekday: number;
+  open_time: string;
+  close_time: string;
+  slot_duration_override_minutes: number | null;
+  is_active: boolean;
+  created_at: string;
+  breaks: ChamberBreak[];
+}
+
+export interface DoctorLeave {
+  id: string;
+  doctor_id: string;
+  chamber_id: string | null;
+  start_date: string;
+  end_date: string;
+  reason: string | null;
+  created_at: string;
+}
+
+export interface SlotRecord {
+  id: string;
+  chamber_id: string;
+  slot_start: string;
+  slot_end: string;
+  status: "OPEN" | "CLOSED" | "BOOKED";
+  updated_at: string;
+}
+
+export interface AvailabilitySlot {
+  slot_id: string | null;
+  slot_start: string;
+  slot_end: string;
+  local_start: string;
+  local_end: string;
+  status: "AVAILABLE" | "CLOSED" | "BOOKED";
+}
+
+export interface AvailabilityDay {
+  date: string;
+  weekday: number;
+  is_on_leave: boolean;
+  slots: AvailabilitySlot[];
+}
+
+export interface ChamberAvailability {
+  chamber_id: string;
+  timezone: string;
+  slot_duration_minutes: number;
+  days: AvailabilityDay[];
+}
+
+export type AppointmentStatus =
+  | "PENDING"
+  | "CONFIRMED"
+  | "REJECTED"
+  | "CANCELLED"
+  | "COMPLETED"
+  | "NO_SHOW";
+
+export type RescheduleRequestStatus = "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED";
+
+export interface AppointmentStatusHistoryItem {
+  id: string;
+  from_status: string | null;
+  to_status: string;
+  from_slot_start: string | null;
+  from_slot_end: string | null;
+  to_slot_start: string | null;
+  to_slot_end: string | null;
+  actor_user_id: string;
+  reason: string | null;
+  created_at: string;
+}
+
+export interface RescheduleRequestItem {
+  id: string;
+  appointment_id: string;
+  requested_by_user_id: string;
+  proposed_slot_start: string;
+  proposed_slot_end: string;
+  status: RescheduleRequestStatus;
+  reason: string | null;
+  created_at: string;
+  resolved_at: string | null;
+}
+
+export interface Appointment {
+  id: string;
+  patient_id: string;
+  doctor_id: string;
+  chamber_id: string;
+  slot_id: string | null;
+  slot_start: string;
+  slot_end: string;
+  status: AppointmentStatus;
+  reason: string | null;
+  cancellation_reason: string | null;
+  chamber_name: string;
+  chamber_city: string;
+  chamber_timezone: string;
+  doctor_name: string;
+  doctor_specialization: string;
+  patient_name: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AppointmentDetail extends Appointment {
+  history: AppointmentStatusHistoryItem[];
+  reschedule_requests: RescheduleRequestItem[];
+}
+
+export interface PaginatedAppointments {
+  items: Appointment[];
+  page: number;
+  limit: number;
+  total: number;
+}
+
+export interface DoctorDashboardCounts {
+  today_count: number;
+  pending_count: number;
+  upcoming_count: number;
+  total_completed: number;
+  total_patients: number;
+}
+
+export interface DoctorDashboardActivity {
+  id: string;
+  appointment_id: string;
+  from_status: string | null;
+  to_status: string;
+  patient_name: string;
+  chamber_name: string;
+  reason: string | null;
+  created_at: string;
+}
+
+export interface DoctorDashboard {
+  today: Appointment[];
+  pending: Appointment[];
+  upcoming: Appointment[];
+  counts: DoctorDashboardCounts;
+  recent_activity: DoctorDashboardActivity[];
+}
