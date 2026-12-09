@@ -18,7 +18,12 @@ import { DoctorSearchPage } from "../pages/public/DoctorSearchPage";
 import { ForgotPasswordPage } from "../pages/public/ForgotPasswordPage";
 import { HomePage } from "../pages/public/HomePage";
 import { LoginPage } from "../pages/public/LoginPage";
-import { PlaceholderPage } from "../pages/public/PlaceholderPage";
+import { MedFindPage } from "../pages/public/MedFindPage";
+import { PatientPrescriptionsPage } from "../pages/patient/PatientPrescriptionsPage";
+import { PatientMedicalRecordsPage } from "../pages/patient/PatientMedicalRecordsPage";
+import { DoctorConsultationsPage } from "../pages/doctor/DoctorConsultationsPage";
+import { DoctorPatientsPage } from "../pages/doctor/DoctorPatientsPage";
+import { NotificationsPage } from "../pages/shared/NotificationsPage";
 import { RegisterDoctorPage } from "../pages/public/RegisterDoctorPage";
 import { RegisterPatientPage } from "../pages/public/RegisterPatientPage";
 import { ResetPasswordPage } from "../pages/public/ResetPasswordPage";
@@ -41,13 +46,7 @@ export const appRoutes: RouteObject[] = [
       { path: "/doctors/:id", element: <DoctorPublicProfilePage /> },
       {
         path: "/medfind",
-        element: (
-          <PlaceholderPage
-            title="MedFind Medicine Discovery"
-            phase={8}
-            description="Honest medicine and pharmacy freshness search arrives in Phase 8."
-          />
-        ),
+        element: <MedFindPage />,
       },
     ],
   },
@@ -64,6 +63,9 @@ export const appRoutes: RouteObject[] = [
               { path: "dashboard", element: <PatientDashboardPage /> },
               { path: "profile", element: <PatientProfilePage /> },
               { path: "appointments", element: <PatientAppointmentsPage /> },
+              { path: "prescriptions", element: <PatientPrescriptionsPage /> },
+              { path: "records", element: <PatientMedicalRecordsPage /> },
+              { path: "notifications", element: <NotificationsPage /> },
             ],
           },
         ],
@@ -81,6 +83,9 @@ export const appRoutes: RouteObject[] = [
               { path: "chambers", element: <DoctorChambersPage /> },
               { path: "schedules", element: <DoctorSchedulesPage /> },
               { path: "appointments", element: <DoctorAppointmentsPage /> },
+              { path: "consultations", element: <DoctorConsultationsPage /> },
+              { path: "patients", element: <DoctorPatientsPage /> },
+              { path: "notifications", element: <NotificationsPage /> },
             ],
           },
         ],

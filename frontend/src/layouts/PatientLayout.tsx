@@ -1,14 +1,19 @@
 import { HeartPulse } from "lucide-react";
-import { Link, NavLink, Outlet } from "react-router-dom";
+import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
 import { APP_CONFIG } from "../app/config";
+import AnimatedContent from "../components/AnimatedContent";
 import { AuthenticatedHeaderControls } from "../components/AuthenticatedHeaderControls";
+import { ScrollToTop } from "../components/ScrollToTop";
 
 const patientNav = [
-  { to: "/patient/dashboard", label: "Dashboard" },
+  { to: "/patient/dashboard", label: "Home" },
   { to: "/patient/profile", label: "Profile" },
   { to: "/patient/appointments", label: "Appointments" },
-  { to: "/doctors", label: "Doctors" },
+  { to: "/patient/prescriptions", label: "Prescriptions" },
+  { to: "/patient/records", label: "Records" },
   { to: "/medfind", label: "MedFind" },
+  { to: "/patient/notifications", label: "Notifications" },
+  { to: "/doctors", label: "Doctors" },
 ];
 
 function navClass(isActive: boolean): string {
@@ -22,8 +27,11 @@ function navClass(isActive: boolean): string {
 }
 
 export function PatientLayout() {
+  const location = useLocation();
+
   return (
     <div className="flex min-h-screen flex-col bg-slate-50">
+      <ScrollToTop />
       <header className="sticky top-0 z-40 border-b border-white/60 bg-white/75 shadow-[0_10px_40px_-30px_rgba(15,23,42,0.4)] backdrop-blur-xl">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
           <Link
@@ -63,7 +71,15 @@ export function PatientLayout() {
       </header>
 
       <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-8 sm:py-10">
-        <Outlet />
+        <AnimatedContent
+          key={location.pathname}
+          trigger="mount"
+          distance={16}
+          duration={0.55}
+          blur={3}
+        >
+          <Outlet />
+        </AnimatedContent>
       </main>
     </div>
   );

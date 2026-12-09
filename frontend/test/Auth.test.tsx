@@ -109,7 +109,9 @@ describe("LOCDOCT Phase 2 Authentication & Role Guards", () => {
     await user.type(screen.getByLabelText("Password"), "Password123");
     await user.click(screen.getByRole("button", { name: "Sign in" }));
 
-    expect(await screen.findByRole("heading", { name: "Patient Dashboard" })).toBeInTheDocument();
+    expect(
+      await screen.findByRole("heading", { name: "Your health, at a glance" }),
+    ).toBeInTheDocument();
   });
 
   it("shows session-expired message on /login when refresh fails after 401", async () => {
@@ -129,7 +131,9 @@ describe("LOCDOCT Phase 2 Authentication & Role Guards", () => {
     });
 
     renderApp(["/patient/dashboard"], true);
-    expect(await screen.findByRole("heading", { name: "Patient Dashboard" })).toBeInTheDocument();
+    expect(
+      await screen.findByRole("heading", { name: "Your health, at a glance" }),
+    ).toBeInTheDocument();
 
     // Simulate expired access token + failing refresh via Axios response interceptor
     const originalAdapter = apiClient.defaults.adapter;
@@ -192,7 +196,9 @@ describe("LOCDOCT Phase 2 Authentication & Role Guards", () => {
     await user.type(screen.getByLabelText("Password"), "Password123");
     await user.click(screen.getByRole("button", { name: "Sign in with Neon Auth" }));
 
-    expect(await screen.findByRole("heading", { name: "Patient Dashboard" })).toBeInTheDocument();
+    expect(
+      await screen.findByRole("heading", { name: "Your health, at a glance" }),
+    ).toBeInTheDocument();
     expect(neonAuthLib.signInWithNeonAuth).toHaveBeenCalledWith("neon@example.com", "Password123");
     expect(authService.exchangeNeonAuthSession).toHaveBeenCalledWith({
       neon_token: "neon-eddsa-jwt-token",

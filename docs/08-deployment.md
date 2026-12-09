@@ -80,7 +80,7 @@ The free plan runs one container, so migrations cannot race. Never edit a migrat
   ```
 - **Private files:** Neon Object Storage objects are durable and branch with the project. There are no scheduled object backups on the free plan, so periodically copy the bucket somewhere independent (for example `aws s3 sync` to Cloudflare R2) or take a Neon branch/snapshot before large changes. Phase 10 formalizes off-site retention.
 - **Redis:** Free Render Key Value is in-memory and holds only rate-limit counters and cache entries. Nothing there needs backup.
-- **Restore verification:** Phase 10 includes a repeatable restore drill into a scratch Neon branch, `alembic current`, and row-count checks.
+- **Restore verification:** Run `./infra/scripts/backup_restore_verify.sh` (with `DATABASE_URL` for Neon/Postgres or using local Docker Compose) to execute a repeatable backup dump, restore into a scratch database with PostGIS + `pg_trgm`, verify `alembic_version`, and check core table row counts cleanly before dropping the scratch database.
 
 ---
 

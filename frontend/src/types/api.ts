@@ -369,3 +369,239 @@ export interface DoctorDashboard {
   counts: DoctorDashboardCounts;
   recent_activity: DoctorDashboardActivity[];
 }
+
+export type DiagnosisType = "PRIMARY" | "SECONDARY" | "PROVISIONAL" | "DIFFERENTIAL";
+
+export interface DiagnosisItem {
+  id?: string;
+  consultation_id?: string;
+  description: string;
+  icd10_code: string | null;
+  diagnosis_type: DiagnosisType;
+  created_at?: string;
+}
+
+export interface Consultation {
+  id: string;
+  appointment_id: string;
+  doctor_id: string;
+  patient_id: string;
+  chief_complaint: string;
+  symptoms: string | null;
+  observations: string | null;
+  notes: string | null;
+  follow_up_recommendation: string | null;
+  follow_up_date: string | null;
+  consulted_at: string;
+  created_at: string;
+  updated_at: string;
+  diagnoses: DiagnosisItem[];
+}
+
+export type PrescriptionStatus = "DRAFT" | "ISSUED" | "AMENDED" | "CANCELLED";
+export type FoodInstruction =
+  | "BEFORE_FOOD"
+  | "AFTER_FOOD"
+  | "WITH_FOOD"
+  | "ANYTIME"
+  | "EMPTY_STOMACH";
+
+export interface PrescriptionItemInput {
+  medicine_id?: string | null;
+  medicine_name: string;
+  generic_name?: string | null;
+  strength?: string | null;
+  dosage_form?: string | null;
+  dosage: string;
+  frequency: string;
+  duration: string;
+  food_instruction?: FoodInstruction | null;
+  instructions?: string | null;
+}
+
+export interface PrescriptionItem extends PrescriptionItemInput {
+  id: string;
+  prescription_id: string;
+  sort_order: number;
+}
+
+export interface Prescription {
+  id: string;
+  consultation_id: string;
+  doctor_id: string;
+  patient_id: string;
+  doctor_name: string | null;
+  doctor_specialization: string | null;
+  doctor_verification_status: string | null;
+  patient_name: string | null;
+  number: string;
+  status: PrescriptionStatus;
+  version: number;
+  issued_at: string | null;
+  cancelled_at: string | null;
+  created_at: string;
+  updated_at: string;
+  items: PrescriptionItem[];
+}
+
+export interface PrescriptionVersion {
+  id: string;
+  prescription_id: string;
+  version: number;
+  snapshot: Record<string, unknown>;
+  created_by_user_id: string;
+  reason: string | null;
+  created_at: string;
+}
+
+export type MedicalRecordType =
+  | "LAB_REPORT"
+  | "PRESCRIPTION"
+  | "IMAGING"
+  | "DISCHARGE_SUMMARY"
+  | "CLINICAL_NOTE"
+  | "OTHER";
+
+export interface MedicalFile {
+  id: string;
+  record_id: string;
+  original_filename: string;
+  mime_type: string;
+  size_bytes: number;
+  sha256: string;
+  uploaded_by_user_id: string;
+  created_at: string;
+  download_url: string;
+}
+
+export interface MedicalRecord {
+  id: string;
+  patient_id: string;
+  record_type: MedicalRecordType;
+  title: string;
+  description: string | null;
+  recorded_by_user_id: string;
+  source: "PATIENT_UPLOAD" | "CONSULTATION";
+  is_private: boolean;
+  shared_with_doctor_ids: string[];
+  created_at: string;
+  updated_at: string;
+  files: MedicalFile[];
+}
+
+export interface MedicalRecordAccessLog {
+  id: string;
+  record_id: string;
+  record_title: string | null;
+  file_id: string | null;
+  accessor_user_id: string;
+  accessor_email: string | null;
+  accessor_role: string | null;
+  action: "VIEW" | "DOWNLOAD" | "UPLOAD" | "DELETE";
+  ip_address: string | null;
+  accessed_at: string;
+}
+
+export interface DoctorPatientListItem {
+  patient_id: string;
+  full_name: string;
+  gender: string | null;
+  blood_group: string | null;
+  last_appointment_at: string | null;
+}
+
+export interface DoctorPatientSummary {
+  patient_id: string;
+  full_name: string;
+  date_of_birth: string | null;
+  gender: string | null;
+  blood_group: string | null;
+  medical_history_summary: string | null;
+  allergies: Array<{ allergen: string; reaction: string | null; severity: string | null }>;
+  consultation_count: number;
+  prescription_count: number;
+  accessible_records: MedicalRecord[];
+}
+
+export type FreshnessLabel = "RECENTLY_CONFIRMED" | "STALE" | "UNAVAILABLE" | "UNKNOWN";
+
+export interface Medicine {
+  id: string;
+  category_id: string | null;
+  brand_name: string;
+  generic_name: string;
+  strength: string | null;
+  dosage_form: string | null;
+  manufacturer: string | null;
+  requires_prescription: boolean;
+  schedule_class: string | null;
+}
+
+export interface PharmacySummary {
+  id: string;
+  name: string;
+  address: string;
+  city: string | null;
+  lat: number;
+  lng: number;
+  phone: string | null;
+  hours: Record<string, string>;
+  verification_status: string;
+  reservation_channel: "NONE" | "PHONE_ONLY" | "API" | "EMAIL_VERIFIED";
+  distance_km: number | null;
+}
+
+export interface MedicineAvailabilityRow {
+  pharmacy: PharmacySummary;
+  medicine_id: string;
+  freshness: FreshnessLabel;
+  quantity: number | null;
+  price: string | null;
+  source: string | null;
+  last_confirmed_at: string | null;
+  freshness_notice: string;
+}
+
+export interface SameGenericOption {
+  id: string;
+  brand_name: string;
+  generic_name: string;
+  strength: string | null;
+  dosage_form: string | null;
+  requires_prescription: boolean;
+  informational_note: string;
+}
+
+export interface MedicineAvailabilityResponse {
+  medicine: Medicine;
+  availability: MedicineAvailabilityRow[];
+  same_generic_options: SameGenericOption[];
+}
+
+export interface MedicineEnquiry {
+  id: string;
+  patient_id: string;
+  pharmacy_id: string;
+  pharmacy_name: string | null;
+  pharmacy_phone: string | null;
+  medicine_id: string;
+  medicine_name: string | null;
+  prescription_id: string | null;
+  requested_quantity: number;
+  status: "SENT" | "ACKNOWLEDGED" | "CONFIRMED_AVAILABLE" | "UNAVAILABLE" | "EXPIRED";
+  notes: string | null;
+  has_reservation: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface NotificationItem {
+  id: string;
+  user_id: string;
+  event_type: string;
+  title: string;
+  body: string;
+  data: Record<string, unknown>;
+  read_at: string | null;
+  created_at: string;
+}

@@ -5,10 +5,11 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Any
 
-from fastapi import FastAPI, Request, status
+from fastapi import FastAPI, Request, Response, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from redis.asyncio import Redis
+from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
 
 from app.core.config import Settings, get_settings
 from app.core.errors import register_exception_handlers
@@ -21,11 +22,46 @@ from app.db.session import check_database_health, create_engine_and_sessionmaker
 from app.modules.appointments.router import router as appointments_router
 from app.modules.auth.router import router as auth_router
 from app.modules.chambers.router import router as chambers_router
+from app.modules.consultations.router import router as consultations_router
 from app.modules.doctors.router import router as doctors_router
+from app.modules.medfind.router import router as medfind_router
+from app.modules.medical_records.router import router as medical_records_router
+from app.modules.notifications.router import router as notifications_router
 from app.modules.patients.router import router as patients_router
+from app.modules.prescriptions.router import router as prescriptions_router
 from app.modules.scheduling.router import router as scheduling_router
 
 logger = logging.getLogger(__name__)
+
+
+class SecurityHeadersMiddleware(BaseHTTPMiddleware):
+    """Attach baseline HTTP security headers across API responses."""
+
+    def __init__(self, app: Any, *, enable_hsts: bool = False) -> None:
+        super().__init__(app)
+        self._enable_hsts = enable_hsts
+
+    async def dispatch(
+        self, request: Request, call_next: RequestResponseEndpoint
+    ) -> Response:
+        response = await call_next(request)
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("X-Frame-Options", "DENY")
+        response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+        response.headers.setdefault(
+            "Permissions-Policy", "camera=(), microphone=(), geolocation=(self)"
+        )
+        if not request.url.path.startswith(("/docs", "/redoc")):
+            response.headers.setdefault(
+                "Content-Security-Policy",
+                "default-src 'none'; frame-ancestors 'none'",
+            )
+        if self._enable_hsts:
+            response.headers.setdefault(
+                "Strict-Transport-Security",
+                "max-age=31536000; includeSubDomains",
+            )
+        return response
 
 
 async def check_redis_health(redis_client: Redis | None) -> tuple[bool, str]:
@@ -97,6 +133,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         allow_headers=["*"],
         expose_headers=["X-Request-ID"],
     )
+    application.add_middleware(
+        SecurityHeadersMiddleware,
+        enable_hsts=resolved_settings.app_env == "production" or resolved_settings.cookie_secure,
+    )
     application.add_middleware(RequestIDMiddleware)
     register_exception_handlers(application)
 
@@ -137,6 +177,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(chambers_router, prefix=resolved_settings.api_v1_prefix)
     application.include_router(scheduling_router, prefix=resolved_settings.api_v1_prefix)
     application.include_router(appointments_router, prefix=resolved_settings.api_v1_prefix)
+    application.include_router(consultations_router, prefix=resolved_settings.api_v1_prefix)
+    application.include_router(prescriptions_router, prefix=resolved_settings.api_v1_prefix)
+    application.include_router(medical_records_router, prefix=resolved_settings.api_v1_prefix)
+    application.include_router(medfind_router, prefix=resolved_settings.api_v1_prefix)
+    application.include_router(notifications_router, prefix=resolved_settings.api_v1_prefix)
 
     return application
 

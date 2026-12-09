@@ -34,7 +34,17 @@
    curl -s http://localhost:8000/health/live
    curl -s http://localhost:8000/health/ready
    ```
-5. Open the frontend at `http://localhost:5173` (or `http://localhost:3000` in Docker Compose).
+5. Optional CLI utilities (development only):
+   ```bash
+   docker compose exec backend python -m app.cli seed-dev-data
+   docker compose exec backend python -m app.cli import-medfind-inventory /path/to/inventory.csv
+   ```
+6. Open the frontend at `http://localhost:5173` (or `http://localhost:3000` in Docker Compose).
+
+## Verification & Backup Drill
+
+- **Full test & lint checks:** `make lint && make test` (and `cd backend && mypy app`, `cd frontend && npm run build`).
+- **Database backup & restore drill:** `./infra/scripts/backup_restore_verify.sh` creates a custom `pg_dump`, restores it into an ephemeral scratch database, checks `alembic_version` and table counts, and cleans up automatically.
 
 ## Deployment
 

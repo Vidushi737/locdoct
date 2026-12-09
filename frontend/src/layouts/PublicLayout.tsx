@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { APP_CONFIG } from "../app/config";
+import { ScrollToTop } from "../components/ScrollToTop";
 import { useAuth } from "../context/AuthContext";
 
 interface NavItem {
@@ -33,7 +34,7 @@ interface NavItem {
 const primaryNav: NavItem[] = [
   { to: "/", label: "Home", icon: House, end: true },
   { to: "/doctors", label: "Find doctors", icon: Search },
-  { to: "/medfind", label: "MedFind", icon: Pill, badge: "Soon" },
+  { to: "/medfind", label: "MedFind", icon: Pill },
   { to: "/status", label: "System status", icon: Activity },
 ];
 
@@ -186,6 +187,7 @@ export function PublicLayout() {
         isHome ? "bg-[#05070c] text-slate-100" : ""
       }`}
     >
+      <ScrollToTop />
       <a
         href="#main-content"
         className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[60] focus:rounded-xl focus:bg-slate-900 focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-white"

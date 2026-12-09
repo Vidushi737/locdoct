@@ -60,10 +60,16 @@ class BadRequestError(AppError):
 
 class UnprocessableEntityError(AppError):
     def __init__(
-        self, code: str = "UNPROCESSABLE_ENTITY", message: str = "Business rule validation failed."
+        self,
+        code: str = "UNPROCESSABLE_ENTITY",
+        message: str = "Business rule validation failed.",
+        details: Any | None = None,
     ) -> None:
         super().__init__(
-            code=code, message=message, status_code=status.HTTP_422_UNPROCESSABLE_ENTITY
+            code=code,
+            message=message,
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            details=details,
         )
 
 

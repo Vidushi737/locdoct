@@ -69,6 +69,14 @@ class Settings(BaseSettings):
     max_upload_mb: int = Field(default=10, ge=1, le=50)
     max_photo_upload_mb: int = Field(default=5, ge=1, le=20)
 
+    # Email / Notifications (optional SMTP in dev/prod)
+    smtp_host: str | None = Field(default=None)
+    smtp_port: int = Field(default=1025, ge=1, le=65535)
+    smtp_username: str | None = Field(default=None)
+    smtp_password: str | None = Field(default=None)
+    smtp_from_email: str = Field(default="noreply@locdoct.local")
+    smtp_use_tls: bool = Field(default=False)
+
     @field_validator("database_url", "database_url_unpooled")
     @classmethod
     def normalize_database_url(cls, value: str | None) -> str | None:

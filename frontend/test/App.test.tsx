@@ -49,6 +49,35 @@ describe("LOCDOCT Phase 1 Frontend Foundation", () => {
     expect(screen.getByTestId("hero-particles").querySelector("canvas.particles-canvas")).not.toBeNull();
     unmount();
 
+    vi.spyOn(apiClient, "get").mockImplementation(async (url) => {
+      if (url === "/api/v1/patients/me") {
+        return {
+          data: {
+            id: "patient-1",
+            user_id: "user-1",
+            full_name: "Aarav Sharma",
+            date_of_birth: "1990-04-12",
+            gender: "MALE",
+            blood_group: "O+",
+            address_line1: null,
+            city: "Pune",
+            postal_code: null,
+            lat: null,
+            lng: null,
+            medical_history_summary: null,
+            allergies: [],
+            emergency_contacts: [],
+            created_at: "2026-01-01T00:00:00Z",
+            updated_at: "2026-01-01T00:00:00Z",
+          },
+        } as never;
+      }
+      if (url === "/api/v1/appointments") {
+        return { data: { items: [], page: 1, limit: 20, total: 0 } } as never;
+      }
+      throw new Error(`Unexpected GET ${url}`);
+    });
+
     const patient = render(
       <AuthProvider bootstrapSession={false}>
         <MemoryRouter initialEntries={["/patient/dashboard"]}>
@@ -61,7 +90,7 @@ describe("LOCDOCT Phase 1 Frontend Foundation", () => {
       </AuthProvider>,
     );
     expect(screen.getByRole("navigation", { name: "Patient navigation" })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Patient Dashboard" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Your health, at a glance" })).toBeInTheDocument();
     patient.unmount();
 
     const doctor = render(

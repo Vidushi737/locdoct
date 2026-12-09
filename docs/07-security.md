@@ -10,6 +10,7 @@
 | **Double-booking race conditions** | PostgreSQL GiST exclusion constraint on `(chamber_id, slot_range)` + `SELECT ... FOR UPDATE` + `Idempotency-Key`. |
 | **Unauthorized medical record exposure** | Central `can_access_patient_records(user, patient_id)` policy; private files never served statically; every view/download writes `medical_record_access_logs` atomically (fail-closed on log error). |
 | **Malicious file uploads** | Extension + MIME allowlist (`JPEG`, `PNG`, `PDF`), magic-byte sniffing, strict size caps (`system_settings.max_upload_mb`), randomized UUID storage keys, `Content-Disposition: attachment`, `X-Content-Type-Options: nosniff`, pluggable malware-scan hook. |
+| **Security & transport headers** | `SecurityHeadersMiddleware` injects `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy`, `Permissions-Policy`, strict `Content-Security-Policy`, and HSTS when `cookie_secure` or `production` is active; OpenAPI/Swagger routes return 404 in production. |
 | **User enumeration** | `/auth/forgot-password` always returns `202` with generic wording; login failures use uniform `INVALID_CREDENTIALS`. |
 | **Prescription tampering** | Issued prescriptions are immutable; amendments append new `prescription_versions` rows with author and reason. |
 

@@ -1,13 +1,38 @@
 import { ArrowRight, UserPlus } from "lucide-react";
-import { Link } from "react-router-dom";
+import { Link, Navigate } from "react-router-dom";
 import { APP_CONFIG } from "../../app/config";
 import AnimatedContent from "../../components/AnimatedContent";
 import { DoctorMascot } from "../../components/DoctorMascot";
 import ParticleText from "../../components/ParticleText";
 import Particles from "../../components/Particles";
 import { PulseRate } from "../../components/PulseRate";
+import { useAuth } from "../../context/AuthContext";
 
 export function HomePage() {
+  const { user, isAuthenticated, isLoading } = useAuth();
+
+  if (isLoading) {
+    return (
+      <div className="flex min-h-[100svh] items-center justify-center bg-[#05070d]">
+        <div className="flex flex-col items-center gap-4">
+          <span className="h-10 w-10 animate-spin rounded-full border-2 border-teal-300/20 border-t-teal-300" />
+          <p className="font-mono text-[10px] uppercase tracking-[0.3em] text-slate-500">
+            Restoring session
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  if (isAuthenticated) {
+    return (
+      <Navigate
+        to={user?.role === "DOCTOR" ? "/doctor/dashboard" : "/patient/dashboard"}
+        replace
+      />
+    );
+  }
+
   return (
     <div className="relative flex min-h-[100svh] w-full flex-col items-center justify-center overflow-hidden bg-[#05070d] px-5 py-16 text-slate-100 sm:px-8">
       {/* Backdrop */}

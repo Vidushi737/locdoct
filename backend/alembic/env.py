@@ -17,9 +17,13 @@ from app.modules.appointments import models as appointment_models  # noqa: F401
 from app.modules.audit import models as audit_models  # noqa: F401
 from app.modules.auth import models as auth_models  # noqa: F401
 from app.modules.chambers import models as chamber_models  # noqa: F401
+from app.modules.consultations import models as consultation_models  # noqa: F401
 from app.modules.doctors import models as doctor_models  # noqa: F401
+from app.modules.medfind import models as medfind_models  # noqa: F401
+from app.modules.medical_records import models as medical_record_models  # noqa: F401
 from app.modules.notifications import models as notification_models  # noqa: F401
 from app.modules.patients import models as patient_models  # noqa: F401
+from app.modules.prescriptions import models as prescription_models  # noqa: F401
 from app.modules.scheduling import models as scheduling_models  # noqa: F401
 
 config = context.config
