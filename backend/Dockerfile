@@ -42,4 +42,4 @@ USER locdoct
 EXPOSE 8000
 
 # Most PaaS providers inject PORT; Docker Compose keeps the default 8000.
-CMD ["sh", "-c", "exec uvicorn app.main:app --host 0.0.0.0 --port ${PORT}"]
+CMD ["sh", "start.sh"]
