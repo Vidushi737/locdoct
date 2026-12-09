@@ -13,6 +13,7 @@ export default {
           "sans-serif",
         ],
         display: ['"Geist"', '"Plus Jakarta Sans"', "ui-sans-serif", "system-ui", "sans-serif"],
+        hand: ['"Caveat"', "cursive"],
         mono: ['"Geist Mono"', "ui-monospace", "SFMono-Regular", "Menlo", "monospace"],
       },
       keyframes: {
@@ -104,6 +105,18 @@ export default {
           "0%": { transform: "translateX(0)" },
           "100%": { transform: "translateX(-50%)" },
         },
+        "liquid-morph": {
+          "0%, 100%": { borderRadius: "58% 42% 62% 38% / 44% 56% 44% 56%", transform: "translateY(0) scale(1)" },
+          "50%": { borderRadius: "42% 58% 40% 60% / 58% 42% 58% 42%", transform: "translateY(-8px) scale(1.03)" },
+        },
+        "droplet-float": {
+          "0%, 100%": { transform: "translateY(0) rotate(0deg) scale(1)" },
+          "50%": { transform: "translateY(-12px) rotate(4deg) scale(1.06)" },
+        },
+        "scribble-draw": {
+          "0%": { strokeDashoffset: "360" },
+          "100%": { strokeDashoffset: "0" },
+        },
       },
       animation: {
         "pulse-ring": "pulse-ring 2.4s cubic-bezier(0.4, 0, 0.6, 1) infinite",
@@ -126,6 +139,9 @@ export default {
         shimmer: "shimmer 2.8s linear infinite",
         "scroll-dot": "scroll-dot 1.8s ease-in-out infinite",
         marquee: "marquee 30s linear infinite",
+        "liquid-morph": "liquid-morph 9s ease-in-out infinite",
+        "droplet-float": "droplet-float 5.5s ease-in-out infinite",
+        "scribble-draw": "scribble-draw 1.4s cubic-bezier(0.22, 1, 0.36, 1) forwards",
       },
     },
   },

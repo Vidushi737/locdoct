@@ -1,4 +1,5 @@
 import type {
+  DoctorRegisterFormValues,
   ForgotPasswordFormValues,
   LoginFormValues,
   RegisterFormValues,
@@ -9,12 +10,16 @@ import type { AuthResponse, AuthUser, MessageResponse, UserRole } from "../types
 import { apiClient } from "./apiClient";
 
 export async function registerPatient(payload: RegisterFormValues): Promise<AuthResponse> {
-  const response = await apiClient.post<AuthResponse>("/api/v1/auth/register/patient", payload);
+  const { confirm_password: _, ...body } = payload;
+  const response = await apiClient.post<AuthResponse>("/api/v1/auth/register/patient", body);
   return response.data;
 }
 
-export async function registerDoctor(payload: RegisterFormValues): Promise<AuthResponse> {
-  const response = await apiClient.post<AuthResponse>("/api/v1/auth/register/doctor", payload);
+export async function registerDoctor(
+  payload: RegisterFormValues | DoctorRegisterFormValues,
+): Promise<AuthResponse> {
+  const { confirm_password: _, ...body } = payload;
+  const response = await apiClient.post<AuthResponse>("/api/v1/auth/register/doctor", body);
   return response.data;
 }
 

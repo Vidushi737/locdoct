@@ -17,15 +17,19 @@ import { DoctorPublicProfilePage } from "../pages/public/DoctorPublicProfilePage
 import { DoctorSearchPage } from "../pages/public/DoctorSearchPage";
 import { ForgotPasswordPage } from "../pages/public/ForgotPasswordPage";
 import { HomePage } from "../pages/public/HomePage";
+import { LegalInfoPage } from "../pages/public/LegalInfoPage";
 import { LoginPage } from "../pages/public/LoginPage";
 import { MedFindPage } from "../pages/public/MedFindPage";
+import { PatientAppointmentHistoryPage } from "../pages/patient/PatientAppointmentHistoryPage";
 import { PatientPrescriptionsPage } from "../pages/patient/PatientPrescriptionsPage";
 import { PatientMedicalRecordsPage } from "../pages/patient/PatientMedicalRecordsPage";
 import { DoctorConsultationsPage } from "../pages/doctor/DoctorConsultationsPage";
 import { DoctorPatientsPage } from "../pages/doctor/DoctorPatientsPage";
+import { AccountSettingsPage } from "../pages/shared/AccountSettingsPage";
 import { NotificationsPage } from "../pages/shared/NotificationsPage";
 import { RegisterDoctorPage } from "../pages/public/RegisterDoctorPage";
 import { RegisterPatientPage } from "../pages/public/RegisterPatientPage";
+import { RoleSelectionPage } from "../pages/public/RoleSelectionPage";
 import { ResetPasswordPage } from "../pages/public/ResetPasswordPage";
 import { SystemStatusPage } from "../pages/public/SystemStatusPage";
 import { VerifyEmailPage } from "../pages/public/VerifyEmailPage";
@@ -37,8 +41,11 @@ export const appRoutes: RouteObject[] = [
       { path: "/", element: <HomePage /> },
       { path: "/status", element: <SystemStatusPage /> },
       { path: "/login", element: <LoginPage /> },
+      { path: "/register", element: <RoleSelectionPage /> },
       { path: "/register/patient", element: <RegisterPatientPage /> },
       { path: "/register/doctor", element: <RegisterDoctorPage /> },
+      { path: "/privacy", element: <LegalInfoPage mode="privacy" /> },
+      { path: "/terms", element: <LegalInfoPage mode="terms" /> },
       { path: "/forgot-password", element: <ForgotPasswordPage /> },
       { path: "/reset-password", element: <ResetPasswordPage /> },
       { path: "/verify-email", element: <VerifyEmailPage /> },
@@ -63,9 +70,11 @@ export const appRoutes: RouteObject[] = [
               { path: "dashboard", element: <PatientDashboardPage /> },
               { path: "profile", element: <PatientProfilePage /> },
               { path: "appointments", element: <PatientAppointmentsPage /> },
+              { path: "history", element: <PatientAppointmentHistoryPage /> },
               { path: "prescriptions", element: <PatientPrescriptionsPage /> },
               { path: "records", element: <PatientMedicalRecordsPage /> },
               { path: "notifications", element: <NotificationsPage /> },
+              { path: "settings", element: <AccountSettingsPage /> },
             ],
           },
         ],
@@ -86,6 +95,7 @@ export const appRoutes: RouteObject[] = [
               { path: "consultations", element: <DoctorConsultationsPage /> },
               { path: "patients", element: <DoctorPatientsPage /> },
               { path: "notifications", element: <NotificationsPage /> },
+              { path: "settings", element: <AccountSettingsPage /> },
             ],
           },
         ],

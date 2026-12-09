@@ -142,11 +142,14 @@ export function LoginPage() {
           Forgot password?
         </Link>
         <div className="flex gap-3">
+          <Link to="/register" className="font-semibold text-cyan-300 hover:underline">
+            Create account
+          </Link>
           <Link to="/register/patient" className="hover:underline">
-            Register as Patient
+            Patient
           </Link>
           <Link to="/register/doctor" className="hover:underline">
-            Register as Doctor
+            Doctor
           </Link>
         </div>
       </div>

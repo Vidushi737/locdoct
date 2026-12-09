@@ -24,6 +24,7 @@ from app.modules.auth.models import (
     User,
     UserSession,
 )
+from app.modules.chambers.models import Chamber
 from app.modules.doctors.models import Doctor
 
 TEST_DATABASE_URL = os.getenv("TEST_DATABASE_URL")
@@ -184,6 +185,38 @@ async def test_register_patient_and_doctor_and_duplicate_constraints(
             await db.execute(select(Doctor).where(Doctor.user_id == doc_user_id))
         ).scalar_one()
         assert doctor.verification_status == "PENDING"
+
+    # Register Doctor with optional practice & clinic details -> auto-creates Doctor + Chamber
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        d2_resp = await client.post(
+            "/api/v1/auth/register/doctor",
+            json={
+                "email": "doctortwo@example.com",
+                "phone": "+919811122244",
+                "password": "DoctorPass1",
+                "full_name": "Dr. Rohan Kulkarni",
+                "specialization": "Cardiology",
+                "registration_number": "KMC-98765",
+                "clinic_name": "Kulkarni Heart Clinic",
+                "clinic_address": "12 MG Road, Indiranagar",
+                "clinic_city": "Bengaluru",
+                "clinic_postal_code": "560038",
+            },
+        )
+        assert d2_resp.status_code == 201
+        d2_user_id = uuid.UUID(d2_resp.json()["user"]["id"])
+
+    async with app.state.session_factory() as db:
+        doc2 = (
+            await db.execute(select(Doctor).where(Doctor.user_id == d2_user_id))
+        ).scalar_one()
+        assert doc2.specialization == "Cardiology"
+        assert doc2.registration_number == "KMC-98765"
+        chamber = (
+            await db.execute(select(Chamber).where(Chamber.doctor_id == doc2.id))
+        ).scalar_one()
+        assert chamber.name == "Kulkarni Heart Clinic"
+        assert chamber.postal_code == "560038"
 
 
 async def test_login_jwt_validation_and_role_guards(

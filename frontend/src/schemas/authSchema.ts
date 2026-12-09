@@ -13,7 +13,7 @@ export const loginSchema = z.object({
   password: z.string().min(1, "Password is required"),
 });
 
-export const registerSchema = z.object({
+const baseRegisterFields = {
   full_name: z.string().trim().min(2, "Full name must be at least 2 characters").max(160),
   email: z.string().trim().email("Enter a valid email address"),
   phone: z
@@ -21,7 +21,30 @@ export const registerSchema = z.object({
     .trim()
     .regex(/^\+?[\d\s\-()]{8,20}$/, "Enter a valid phone number (8-15 digits)"),
   password: passwordRule,
-});
+  confirm_password: z.string().min(1, "Please confirm your password"),
+};
+
+export const registerSchema = z
+  .object(baseRegisterFields)
+  .refine((data) => data.password === data.confirm_password, {
+    message: "Passwords do not match",
+    path: ["confirm_password"],
+  });
+
+export const doctorRegisterSchema = z
+  .object({
+    ...baseRegisterFields,
+    specialization: z.string().trim().min(2, "Enter your medical specialization").max(120),
+    registration_number: z.string().trim().min(2, "Enter your medical registration number").max(100),
+    clinic_name: z.string().trim().min(2, "Enter your clinic or chamber name").max(160),
+    clinic_address: z.string().trim().min(4, "Enter your clinic address").max(240),
+    clinic_city: z.string().trim().max(100).optional(),
+    clinic_postal_code: z.string().trim().max(24).optional(),
+  })
+  .refine((data) => data.password === data.confirm_password, {
+    message: "Passwords do not match",
+    path: ["confirm_password"],
+  });
 
 export const forgotPasswordSchema = z.object({
   email: z.string().trim().email("Enter a valid email address"),
@@ -38,6 +61,7 @@ export const verifyEmailSchema = z.object({
 
 export type LoginFormValues = z.infer<typeof loginSchema>;
 export type RegisterFormValues = z.infer<typeof registerSchema>;
+export type DoctorRegisterFormValues = z.infer<typeof doctorRegisterSchema>;
 export type ForgotPasswordFormValues = z.infer<typeof forgotPasswordSchema>;
 export type ResetPasswordFormValues = z.infer<typeof resetPasswordSchema>;
 export type VerifyEmailFormValues = z.infer<typeof verifyEmailSchema>;

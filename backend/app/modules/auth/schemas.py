@@ -63,6 +63,17 @@ class RegisterRequest(BaseModel):
         return _validate_password_strength(value)
 
 
+class DoctorRegisterRequest(RegisterRequest):
+    """Doctor registration payload with optional practice and clinic bootstrap fields."""
+
+    specialization: str | None = Field(default=None, max_length=120)
+    registration_number: str | None = Field(default=None, max_length=100)
+    clinic_name: str | None = Field(default=None, max_length=160)
+    clinic_address: str | None = Field(default=None, max_length=240)
+    clinic_city: str | None = Field(default=None, max_length=100)
+    clinic_postal_code: str | None = Field(default=None, max_length=24)
+
+
 class LoginRequest(BaseModel):
     """Email + password authentication request."""
 

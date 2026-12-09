@@ -22,6 +22,7 @@ from app.core.security import UserRole, decode_access_token
 from app.modules.auth.models import User
 from app.modules.auth.schemas import (
     AuthResponse,
+    DoctorRegisterRequest,
     ForgotPasswordRequest,
     LoginRequest,
     MessageResponse,
@@ -121,7 +122,7 @@ async def register_patient(
 
 @router.post("/register/doctor", response_model=AuthResponse, status_code=status.HTTP_201_CREATED)
 async def register_doctor(
-    payload: RegisterRequest,
+    payload: DoctorRegisterRequest,
     request: Request,
     response: Response,
     db: AsyncSession = Depends(get_db),

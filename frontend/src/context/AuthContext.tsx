@@ -7,7 +7,11 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import type { LoginFormValues, RegisterFormValues } from "../schemas/authSchema";
+import type {
+  DoctorRegisterFormValues,
+  LoginFormValues,
+  RegisterFormValues,
+} from "../schemas/authSchema";
 import {
   isNeonAuthEnabled,
   signInWithNeonAuth,
@@ -28,7 +32,7 @@ interface AuthContextValue {
   login: (payload: LoginFormValues) => Promise<AuthUser>;
   loginWithNeonAuth: (payload: LoginFormValues) => Promise<AuthUser>;
   registerPatient: (payload: RegisterFormValues) => Promise<AuthUser>;
-  registerDoctor: (payload: RegisterFormValues) => Promise<AuthUser>;
+  registerDoctor: (payload: RegisterFormValues | DoctorRegisterFormValues) => Promise<AuthUser>;
   registerWithNeonAuth: (
     payload: RegisterFormValues & { role: UserRole },
   ) => Promise<AuthUser>;
@@ -121,7 +125,7 @@ export function AuthProvider({
   );
 
   const registerDoctor = useCallback(
-    async (payload: RegisterFormValues) => {
+    async (payload: RegisterFormValues | DoctorRegisterFormValues) => {
       const data = await authService.registerDoctor(payload);
       return applyAuthResponse(data);
     },

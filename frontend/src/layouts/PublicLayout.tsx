@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { APP_CONFIG } from "../app/config";
+import AnimatedContent from "../components/AnimatedContent";
 import { ScrollToTop } from "../components/ScrollToTop";
 import { useAuth } from "../context/AuthContext";
 
@@ -309,7 +310,7 @@ export function PublicLayout() {
                     Sign in
                   </Link>
                   <Link
-                    to="/register/patient"
+                    to="/register"
                     className="group inline-flex items-center gap-2 rounded-full bg-cyan-300 px-4 py-2 text-sm font-semibold text-slate-950 shadow-glow-cyan transition hover:bg-cyan-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-500 focus-visible:ring-offset-2"
                   >
                     Get started
@@ -457,7 +458,19 @@ export function PublicLayout() {
             : "locdoct-dark-surface mx-auto w-full max-w-7xl flex-1 px-4 pb-16 pt-24 sm:px-6 sm:pt-28 lg:px-8"
         }
       >
-        <Outlet />
+        {isHome ? (
+          <Outlet />
+        ) : (
+          <AnimatedContent
+            key={location.pathname}
+            trigger="mount"
+            distance={14}
+            duration={0.45}
+            blur={3}
+          >
+            <Outlet />
+          </AnimatedContent>
+        )}
       </main>
 
       {!isHome && (

@@ -4,6 +4,7 @@ import logging
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 from typing import Protocol
 
 from redis.asyncio import Redis
@@ -28,6 +29,7 @@ from app.core.security import (
     verify_neon_auth_token,
     verify_password,
 )
+from app.db.types import point_geog
 from app.modules.audit.service import record_audit_log
 from app.modules.auth.models import (
     EmailVerificationToken,
@@ -35,7 +37,13 @@ from app.modules.auth.models import (
     User,
     UserSession,
 )
-from app.modules.auth.schemas import LoginRequest, NeonExchangeRequest, RegisterRequest
+from app.modules.auth.schemas import (
+    DoctorRegisterRequest,
+    LoginRequest,
+    NeonExchangeRequest,
+    RegisterRequest,
+)
+from app.modules.chambers.models import Chamber
 from app.modules.doctors.models import Doctor
 from app.modules.patients.models import Patient
 
@@ -132,17 +140,64 @@ async def _issue_email_verification_token(
     await dispatcher.send_email_verification(email=user.email, token=raw_token)
 
 
-async def _create_role_profile(db: AsyncSession, *, user: User, full_name: str) -> None:
+async def _create_role_profile(
+    db: AsyncSession,
+    *,
+    user: User,
+    full_name: str,
+    doctor_details: DoctorRegisterRequest | None = None,
+) -> None:
     if user.role == UserRole.PATIENT.value:
         db.add(Patient(user_id=user.id, full_name=full_name))
     else:
-        db.add(
-            Doctor(
-                user_id=user.id,
-                full_name=full_name,
-                verification_status="PENDING",
-            )
+        spec = (
+            doctor_details.specialization.strip()
+            if doctor_details and doctor_details.specialization
+            else ""
         )
+        reg_no = (
+            doctor_details.registration_number.strip()
+            if doctor_details and doctor_details.registration_number
+            else None
+        )
+        doctor = Doctor(
+            user_id=user.id,
+            full_name=full_name,
+            specialization=spec,
+            registration_number=reg_no or None,
+            verification_status="PENDING",
+        )
+        db.add(doctor)
+        await db.flush()
+        if doctor_details and doctor_details.clinic_name and doctor_details.clinic_address:
+            clinic_name = doctor_details.clinic_name.strip()
+            clinic_addr = doctor_details.clinic_address.strip()
+            if clinic_name and clinic_addr:
+                db.add(
+                    Chamber(
+                        doctor_id=doctor.id,
+                        name=clinic_name,
+                        address_line1=clinic_addr,
+                        city=(
+                            doctor_details.clinic_city.strip()
+                            if doctor_details.clinic_city and doctor_details.clinic_city.strip()
+                            else "Bengaluru"
+                        ),
+                        postal_code=(
+                            doctor_details.clinic_postal_code.strip()
+                            if doctor_details.clinic_postal_code
+                            and doctor_details.clinic_postal_code.strip()
+                            else "000000"
+                        ),
+                        location=point_geog(12.9716, 77.5946),
+                        phone=user.phone,
+                        consultation_fee=Decimal("500.00"),
+                        currency="INR",
+                        timezone="Asia/Kolkata",
+                        slot_duration_minutes=15,
+                        is_active=True,
+                    )
+                )
 
 
 async def register_user(
@@ -187,7 +242,12 @@ async def register_user(
             message="An account with that email or phone number already exists.",
         ) from exc
 
-    await _create_role_profile(db, user=user, full_name=payload.full_name)
+    await _create_role_profile(
+        db,
+        user=user,
+        full_name=payload.full_name,
+        doctor_details=payload if isinstance(payload, DoctorRegisterRequest) else None,
+    )
 
     auth_result = await _create_session_and_tokens(
         db,

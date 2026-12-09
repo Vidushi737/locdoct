@@ -301,6 +301,12 @@ export function PatientDashboardPage() {
       accent: "bg-teal-50 text-teal-600 ring-teal-100",
     },
     {
+      label: "Total appointments",
+      value: appointments.length,
+      icon: Clock3,
+      accent: "bg-cyan-50 text-cyan-700 ring-cyan-100",
+    },
+    {
       label: "Allergies on record",
       value: profile?.allergies.length ?? 0,
       icon: ShieldAlert,
@@ -412,7 +418,7 @@ export function PatientDashboardPage() {
         </div>
       </AnimatedContent>
 
-      <div className="grid gap-4 sm:grid-cols-3">
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         {stats.map((stat, index) => (
           <AnimatedContent
             key={stat.label}
