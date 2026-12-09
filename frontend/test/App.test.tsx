@@ -42,8 +42,10 @@ describe("LOCDOCT Phase 1 Frontend Foundation", () => {
         </MemoryRouter>
       </AuthProvider>,
     );
-    expect(screen.getByRole("navigation", { name: "Public navigation" })).toBeInTheDocument();
+    expect(screen.queryByRole("navigation", { name: "Public navigation" })).not.toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "LOCDOCT" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /create account/i })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /know more/i })).toBeInTheDocument();
     expect(screen.getByTestId("hero-particles").querySelector("canvas.particles-canvas")).not.toBeNull();
     unmount();
 
