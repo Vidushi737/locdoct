@@ -196,6 +196,9 @@ export interface DoctorSearchParams {
   lng?: number;
   radius_km?: number;
   q?: string;
+  city?: string;
+  pincode?: string;
+  area?: string;
   specialization?: string;
   fee_min?: number;
   fee_max?: number;

@@ -343,7 +343,7 @@ export function PatientDashboardPage() {
         distance={28}
         duration={0.9}
         blur={8}
-        className="relative overflow-hidden rounded-3xl border border-teal-500/20 bg-gradient-to-br from-teal-700 via-teal-600 to-emerald-500 p-6 text-white shadow-[0_30px_70px_-40px_rgba(13,148,136,0.9)] sm:p-8"
+        className="relative overflow-hidden rounded-3xl border border-cyan-400/20 bg-gradient-to-br from-[#081a24] via-[#0c2633] to-[#0a1426] p-6 text-white shadow-[0_30px_70px_-40px_rgba(34,211,238,0.35)] sm:p-8"
       >
         <div aria-hidden="true" className="pointer-events-none absolute inset-0">
           <div className="absolute -right-24 -top-28 h-72 w-72 rounded-full bg-emerald-300/25 blur-3xl" />
@@ -377,7 +377,7 @@ export function PatientDashboardPage() {
             <div className="mt-6 flex flex-wrap items-center gap-3">
               <Link
                 to="/doctors"
-                className="group inline-flex items-center gap-2 rounded-full bg-white px-5 py-2.5 text-sm font-bold text-teal-800 shadow-lg shadow-teal-950/20 transition hover:bg-emerald-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-teal-700"
+                className="group inline-flex items-center gap-2 rounded-full bg-cyan-300 px-5 py-2.5 text-sm font-bold text-slate-950 shadow-glow-cyan transition hover:bg-cyan-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-950"
               >
                 <Search className="h-4 w-4" />
                 Find a doctor

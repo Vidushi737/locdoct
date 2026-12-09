@@ -5,21 +5,22 @@
 @layer base {
   html {
     scroll-behavior: smooth;
+    color-scheme: dark;
   }
 
   body {
-    @apply bg-slate-50 text-slate-900 antialiased;
+    @apply bg-[#05070d] text-slate-100 antialiased;
     font-feature-settings: "cv02", "cv03", "cv04", "cv11";
   }
 
   ::selection {
-    @apply bg-teal-200 text-teal-950;
+    @apply bg-cyan-400/25 text-cyan-100;
   }
 
-  /* Slim, quiet scrollbars that match the care palette. */
+  /* Slim, quiet scrollbars that match the cosmic dark palette. */
   * {
     scrollbar-width: thin;
-    scrollbar-color: #cbd5e1 transparent;
+    scrollbar-color: #334155 transparent;
   }
 
   *::-webkit-scrollbar {
@@ -28,7 +29,7 @@
   }
 
   *::-webkit-scrollbar-thumb {
-    background-color: #cbd5e1;
+    background-color: #334155;
     border-radius: 9999px;
   }
 
@@ -126,6 +127,103 @@
     box-shadow:
       0 18px 40px -16px rgba(13, 148, 136, 0.55),
       0 4px 12px -4px rgba(13, 148, 136, 0.3);
+  }
+
+  /* Dark-mode surface theme for inner app pages matching the HomePage aesthetic. */
+  .locdoct-dark-surface input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
+  .locdoct-dark-surface select,
+  .locdoct-dark-surface textarea {
+    background-color: rgba(10, 15, 28, 0.85);
+    color: #f1f5f9;
+    border-color: rgba(255, 255, 255, 0.14);
+  }
+
+  .locdoct-dark-surface input::placeholder,
+  .locdoct-dark-surface textarea::placeholder {
+    color: #64748b;
+  }
+
+  .locdoct-dark-surface .bg-white {
+    background-color: rgba(12, 18, 34, 0.74);
+    -webkit-backdrop-filter: blur(18px);
+    backdrop-filter: blur(18px);
+  }
+
+  .locdoct-dark-surface .bg-slate-50,
+  .locdoct-dark-surface .bg-slate-100,
+  .locdoct-dark-surface .bg-slate-200 {
+    background-color: rgba(255, 255, 255, 0.05);
+  }
+
+  .locdoct-dark-surface .border-slate-100,
+  .locdoct-dark-surface .border-slate-200,
+  .locdoct-dark-surface .border-slate-300,
+  .locdoct-dark-surface .divide-slate-100 > * + * {
+    border-color: rgba(255, 255, 255, 0.11);
+  }
+
+  .locdoct-dark-surface .text-slate-900,
+  .locdoct-dark-surface .text-slate-800 {
+    color: #f8fafc;
+  }
+
+  .locdoct-dark-surface .text-slate-700,
+  .locdoct-dark-surface .text-slate-600 {
+    color: #cbd5e1;
+  }
+
+  .locdoct-dark-surface .text-slate-500 {
+    color: #94a3b8;
+  }
+
+  .locdoct-dark-surface .text-indigo-700,
+  .locdoct-dark-surface .text-indigo-800,
+  .locdoct-dark-surface .text-teal-700,
+  .locdoct-dark-surface .text-teal-800 {
+    color: #67e8f9;
+  }
+
+  .locdoct-dark-surface .bg-emerald-50,
+  .locdoct-dark-surface .bg-emerald-100 {
+    background-color: rgba(16, 185, 129, 0.16);
+    border-color: rgba(52, 211, 153, 0.32);
+    color: #6ee7b7;
+  }
+
+  .locdoct-dark-surface .bg-amber-50,
+  .locdoct-dark-surface .bg-amber-100 {
+    background-color: rgba(245, 158, 11, 0.16);
+    border-color: rgba(251, 191, 36, 0.32);
+    color: #fcd34d;
+  }
+
+  .locdoct-dark-surface .bg-teal-50,
+  .locdoct-dark-surface .bg-teal-100,
+  .locdoct-dark-surface .bg-indigo-50,
+  .locdoct-dark-surface .bg-indigo-100 {
+    background-color: rgba(34, 211, 238, 0.14);
+    border-color: rgba(34, 211, 238, 0.28);
+    color: #a5f3fc;
+  }
+
+  .locdoct-dark-surface .bg-rose-50,
+  .locdoct-dark-surface .bg-red-50 {
+    background-color: rgba(244, 63, 94, 0.16);
+    border-color: rgba(251, 113, 133, 0.35);
+    color: #fda4af;
+  }
+
+  .locdoct-dark-surface .bg-slate-900 {
+    background-color: #67e8f9;
+    color: #020617;
+  }
+
+  .locdoct-dark-surface .hover\:bg-slate-800:hover {
+    background-color: #a5f3fc;
+  }
+
+  .locdoct-dark-surface .hover\:bg-slate-50:hover {
+    background-color: rgba(255, 255, 255, 0.1);
   }
 }
 

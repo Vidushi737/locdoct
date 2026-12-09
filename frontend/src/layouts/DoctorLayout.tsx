@@ -20,30 +20,35 @@ const doctorNav = [
 function navClass(isActive: boolean): string {
   return [
     "whitespace-nowrap rounded-lg px-2.5 py-1.5 text-xs font-semibold transition",
-    "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500",
+    "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400",
     isActive
-      ? "bg-indigo-50 text-indigo-700 ring-1 ring-indigo-100"
-      : "text-slate-600 hover:bg-white/80 hover:text-slate-900",
+      ? "bg-violet-400/20 text-violet-200 ring-1 ring-violet-300/35"
+      : "text-slate-400 hover:bg-white/10 hover:text-white",
   ].join(" ");
 }
 
 export function DoctorLayout() {
   return (
-    <div className="flex min-h-screen flex-col bg-slate-50">
+    <div className="relative flex min-h-screen flex-col overflow-x-clip bg-[#05070d] text-slate-100">
+      <div aria-hidden="true" className="pointer-events-none fixed inset-0 -z-10 overflow-hidden">
+        <div className="absolute inset-0 bg-grid-dark opacity-50 [mask-image:radial-gradient(ellipse_at_center,black_15%,transparent_80%)]" />
+        <div className="absolute -top-40 right-[-8%] h-[34rem] w-[34rem] rounded-full bg-violet-500/10 blur-[120px]" />
+        <div className="absolute bottom-[-15%] left-[-10%] h-[30rem] w-[30rem] rounded-full bg-cyan-500/10 blur-[120px]" />
+      </div>
       <ScrollToTop />
-      <header className="sticky top-0 z-40 border-b border-white/60 bg-white/75 shadow-[0_10px_40px_-30px_rgba(15,23,42,0.4)] backdrop-blur-xl">
+      <header className="glass-dark sticky top-0 z-40 border-b border-white/10">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
           <Link
             to="/doctor/dashboard"
-            className="flex items-center gap-2.5 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+            className="flex items-center gap-2.5 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
           >
-            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-500 to-violet-600 text-white shadow-md shadow-indigo-600/20">
+            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-400 to-violet-500 text-slate-950 shadow-md shadow-indigo-500/20">
               <HeartPulse className="h-5 w-5" />
             </span>
-            <span className="text-base font-extrabold tracking-tight text-slate-900">
+            <span className="text-base font-extrabold tracking-tight text-white">
               {APP_CONFIG.appName}
             </span>
-            <span className="rounded-full bg-indigo-50 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-indigo-700 ring-1 ring-indigo-100">
+            <span className="rounded-full bg-violet-400/20 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-violet-200 ring-1 ring-violet-300/30">
               Doctor
             </span>
           </Link>
@@ -69,7 +74,7 @@ export function DoctorLayout() {
         </div>
       </header>
 
-      <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-8 sm:py-10">
+      <main className="locdoct-dark-surface mx-auto w-full max-w-6xl flex-1 px-4 py-8 sm:py-10">
         <Outlet />
       </main>
     </div>

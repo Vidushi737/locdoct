@@ -424,6 +424,9 @@ async def search_doctors(
     lng: float | None,
     radius_km: float,
     q: str | None,
+    city: str | None = None,
+    pincode: str | None = None,
+    area: str | None = None,
     specialization: str | None,
     fee_min: Decimal | None,
     fee_max: Decimal | None,
@@ -456,6 +459,19 @@ async def search_doctors(
         filters.append(Doctor.verification_status == "VERIFIED")
     if specialization is not None and specialization.strip():
         filters.append(Doctor.specialization.ilike(f"%{specialization.strip()}%"))
+    if city is not None and city.strip():
+        filters.append(Chamber.city.ilike(f"%{city.strip()}%"))
+    if pincode is not None and pincode.strip():
+        filters.append(Chamber.postal_code.ilike(f"%{pincode.strip()}%"))
+    if area is not None and area.strip():
+        area_pattern = f"%{area.strip()}%"
+        filters.append(
+            or_(
+                Chamber.address_line1.ilike(area_pattern),
+                Chamber.address_line2.ilike(area_pattern),
+                Chamber.name.ilike(area_pattern),
+            )
+        )
     if q is not None and q.strip():
         pattern = f"%{q.strip()}%"
         filters.append(
@@ -464,6 +480,9 @@ async def search_doctors(
                 Doctor.specialization.ilike(pattern),
                 Chamber.name.ilike(pattern),
                 Chamber.city.ilike(pattern),
+                Chamber.address_line1.ilike(pattern),
+                Chamber.address_line2.ilike(pattern),
+                Chamber.postal_code.ilike(pattern),
             )
         )
     if fee_min is not None:

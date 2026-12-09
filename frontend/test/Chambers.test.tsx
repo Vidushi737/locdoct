@@ -156,7 +156,13 @@ describe("LOCDOCT Phase 4 Chambers & Geo-Search UI", () => {
       screen.getByText("Appointment schedule slots will appear here once published."),
     ).toBeInTheDocument();
 
+    expect(screen.queryByLabelText("Latitude")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Longitude")).not.toBeInTheDocument();
+
     await user.type(screen.getByLabelText("Doctor, Clinic, or City"), "Dermatology");
+    await user.type(screen.getByLabelText("City"), "Bengaluru");
+    await user.type(screen.getByLabelText("Pincode"), "560038");
+    await user.type(screen.getByLabelText("Area / Locality"), "Indiranagar");
     await user.click(screen.getByLabelText("Verified practitioners only"));
     await user.click(screen.getByRole("button", { name: "Search Doctors" }));
 
@@ -164,6 +170,9 @@ describe("LOCDOCT Phase 4 Chambers & Geo-Search UI", () => {
       expect(searchSpy).toHaveBeenLastCalledWith(
         expect.objectContaining({
           q: "Dermatology",
+          city: "Bengaluru",
+          pincode: "560038",
+          area: "Indiranagar",
           verified_only: true,
           page: 1,
         }),

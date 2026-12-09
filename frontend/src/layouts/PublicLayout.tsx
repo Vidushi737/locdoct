@@ -182,11 +182,7 @@ export function PublicLayout() {
   };
 
   return (
-    <div
-      className={`flex min-h-screen flex-col overflow-x-clip ${
-        isHome ? "bg-[#05070c] text-slate-100" : ""
-      }`}
-    >
+    <div className="flex min-h-screen flex-col overflow-x-clip bg-[#05070c] text-slate-100">
       <ScrollToTop />
       <a
         href="#main-content"
@@ -197,22 +193,13 @@ export function PublicLayout() {
 
       {/* Ambient background */}
       <div aria-hidden="true" className="pointer-events-none fixed inset-0 -z-10 overflow-hidden">
-        {isHome ? (
-          <>
-            <div className="absolute -top-48 right-[-8%] h-[42rem] w-[42rem] rounded-full bg-teal-500/10 blur-[120px] animate-aurora motion-reduce:animate-none" />
-            <div
-              className="absolute left-[-10%] top-1/3 h-[34rem] w-[34rem] rounded-full bg-cyan-500/10 blur-[120px] animate-aurora motion-reduce:animate-none"
-              style={{ animationDelay: "-6s" }}
-            />
-            <div className="absolute bottom-[-12%] right-1/4 h-[30rem] w-[30rem] rounded-full bg-violet-500/10 blur-[120px]" />
-          </>
-        ) : (
-          <>
-            <div className="absolute -top-48 right-[-8%] h-[38rem] w-[38rem] rounded-full bg-teal-200/35 blur-3xl animate-aurora motion-reduce:animate-none" />
-            <div className="absolute left-[-10%] top-1/3 h-[30rem] w-[30rem] rounded-full bg-sky-200/30 blur-3xl animate-aurora motion-reduce:animate-none" style={{ animationDelay: "-6s" }} />
-            <div className="absolute bottom-[-12%] right-1/4 h-[26rem] w-[26rem] rounded-full bg-emerald-200/25 blur-3xl" />
-          </>
-        )}
+        <div className="absolute inset-0 bg-grid-dark opacity-50 [mask-image:radial-gradient(ellipse_at_center,black_15%,transparent_80%)]" />
+        <div className="absolute -top-48 right-[-8%] h-[42rem] w-[42rem] rounded-full bg-teal-500/10 blur-[120px] animate-aurora motion-reduce:animate-none" />
+        <div
+          className="absolute left-[-10%] top-1/3 h-[34rem] w-[34rem] rounded-full bg-cyan-500/10 blur-[120px] animate-aurora motion-reduce:animate-none"
+          style={{ animationDelay: "-6s" }}
+        />
+        <div className="absolute bottom-[-12%] right-1/4 h-[30rem] w-[30rem] rounded-full bg-violet-500/10 blur-[120px]" />
       </div>
 
       {!isHome && (
@@ -221,15 +208,11 @@ export function PublicLayout() {
       <header ref={headerRef} className="fixed inset-x-0 top-0 z-50 px-3 pt-3 sm:px-6 sm:pt-4">
         <div className="mx-auto max-w-7xl">
           <div
-            className={`${isHome ? "glass-dark" : "glass"} flex h-16 items-center justify-between gap-3 rounded-2xl px-3 transition-all duration-300 sm:px-4 ${
-              scrolled
-                ? isHome
-                  ? "shadow-[0_20px_60px_-30px_rgba(0,0,0,0.9)]"
-                  : "bg-white/80 shadow-[0_20px_60px_-30px_rgba(15,23,42,0.45)]"
-                : ""
+            className={`glass-dark flex h-16 items-center justify-between gap-3 rounded-2xl px-3 transition-all duration-300 sm:px-4 ${
+              scrolled ? "shadow-[0_20px_60px_-30px_rgba(0,0,0,0.9)]" : ""
             }`}
           >
-            <Brand dark={isHome} />
+            <Brand dark />
 
             <nav aria-label="Public navigation" className="hidden items-center gap-1 lg:flex">
               {primaryNav.map((item) => (
@@ -237,17 +220,11 @@ export function PublicLayout() {
                   key={item.to}
                   to={item.to}
                   end={item.end}
-                  className={({ isActive }) => navClass(isActive, isHome)}
+                  className={({ isActive }) => navClass(isActive, true)}
                 >
                   <span>{item.label}</span>
                   {item.badge && (
-                    <span
-                      className={`rounded-full px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide ${
-                        isHome
-                          ? "bg-amber-300/15 text-amber-200"
-                          : "bg-amber-100 text-amber-700"
-                      }`}
-                    >
+                    <span className="rounded-full bg-amber-300/15 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide text-amber-200">
                       {item.badge}
                     </span>
                   )}
@@ -258,7 +235,7 @@ export function PublicLayout() {
             <div className="hidden items-center gap-2 lg:flex">
               {isAuthenticated ? (
                 <>
-                  <DashboardButton to={dashboardPath} dark={isHome} />
+                  <DashboardButton to={dashboardPath} dark />
                   <div ref={accountRef} className="relative">
                     <button
                       type="button"
@@ -266,52 +243,28 @@ export function PublicLayout() {
                       aria-haspopup="menu"
                       aria-expanded={accountOpen}
                       aria-label="Account menu"
-                      className={`flex items-center gap-2 rounded-full border py-1 pl-1 pr-2.5 text-sm font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-500 ${
-                        isHome
-                          ? "border-white/10 bg-white/5 text-slate-200 hover:bg-white/10"
-                          : "border-white/70 bg-white/60 text-slate-700 hover:bg-white"
-                      }`}
+                      className="flex items-center gap-2 rounded-full border border-white/10 bg-white/5 py-1 pl-1 pr-2.5 text-sm font-semibold text-slate-200 transition hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-500"
                     >
-                      <span
-                        className={`flex h-8 w-8 items-center justify-center rounded-full text-xs font-bold ${
-                          isHome
-                            ? "bg-gradient-to-br from-cyan-300 to-teal-400 text-slate-950"
-                            : "bg-gradient-to-br from-teal-500 to-emerald-600 text-white"
-                        }`}
-                      >
+                      <span className="flex h-8 w-8 items-center justify-center rounded-full bg-gradient-to-br from-cyan-300 to-teal-400 text-xs font-bold text-slate-950">
                         {(user?.email ?? "?").slice(0, 1).toUpperCase()}
                       </span>
                       <ChevronDown
-                        className={`h-4 w-4 transition-transform ${
-                          isHome ? "text-slate-500" : "text-slate-400"
-                        } ${accountOpen ? "rotate-180" : ""}`}
+                        className={`h-4 w-4 text-slate-500 transition-transform ${
+                          accountOpen ? "rotate-180" : ""
+                        }`}
                       />
                     </button>
 
                     {accountOpen && (
                       <div
                         role="menu"
-                        className={`${
-                          isHome ? "glass-dark" : "glass-strong"
-                        } absolute right-0 mt-2 w-64 animate-menu-in overflow-hidden rounded-2xl p-2`}
+                        className="glass-dark absolute right-0 mt-2 w-64 animate-menu-in overflow-hidden rounded-2xl p-2"
                       >
-                        <div
-                          className={`border-b px-3 pb-3 pt-2 ${
-                            isHome ? "border-white/10" : "border-slate-200/70"
-                          }`}
-                        >
-                          <p
-                            className={`truncate text-sm font-semibold ${
-                              isHome ? "text-white" : "text-slate-900"
-                            }`}
-                          >
+                        <div className="border-b border-white/10 px-3 pb-3 pt-2">
+                          <p className="truncate text-sm font-semibold text-white">
                             {user?.email}
                           </p>
-                          <p
-                            className={`mt-0.5 text-xs ${
-                              isHome ? "text-slate-400" : "text-slate-500"
-                            }`}
-                          >
+                          <p className="mt-0.5 text-xs text-slate-400">
                             {user?.role === "DOCTOR" ? "Doctor account" : "Patient account"}
                           </p>
                         </div>
@@ -319,41 +272,25 @@ export function PublicLayout() {
                           role="menuitem"
                           to={dashboardPath}
                           onClick={() => setAccountOpen(false)}
-                          className={`mt-1 flex items-center gap-2.5 rounded-xl px-3 py-2 text-sm font-medium transition ${
-                            isHome
-                              ? "text-slate-300 hover:bg-white/10 hover:text-white"
-                              : "text-slate-700 hover:bg-teal-50 hover:text-teal-800"
-                          }`}
+                          className="mt-1 flex items-center gap-2.5 rounded-xl px-3 py-2 text-sm font-medium text-slate-300 transition hover:bg-white/10 hover:text-white"
                         >
-                          <LayoutDashboard
-                            className={`h-4 w-4 ${isHome ? "text-teal-300" : "text-teal-600"}`}
-                          />
+                          <LayoutDashboard className="h-4 w-4 text-teal-300" />
                           Dashboard
                         </Link>
                         <Link
                           role="menuitem"
                           to={appointmentsPath}
                           onClick={() => setAccountOpen(false)}
-                          className={`flex items-center gap-2.5 rounded-xl px-3 py-2 text-sm font-medium transition ${
-                            isHome
-                              ? "text-slate-300 hover:bg-white/10 hover:text-white"
-                              : "text-slate-700 hover:bg-teal-50 hover:text-teal-800"
-                          }`}
+                          className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-sm font-medium text-slate-300 transition hover:bg-white/10 hover:text-white"
                         >
-                          <CalendarDays
-                            className={`h-4 w-4 ${isHome ? "text-teal-300" : "text-teal-600"}`}
-                          />
+                          <CalendarDays className="h-4 w-4 text-teal-300" />
                           Appointments
                         </Link>
                         <button
                           role="menuitem"
                           type="button"
                           onClick={handleLogout}
-                          className={`mt-1 flex w-full items-center gap-2.5 rounded-xl border-t px-3 py-2 text-sm font-medium transition ${
-                            isHome
-                              ? "border-white/10 text-slate-400 hover:bg-rose-500/10 hover:text-rose-300"
-                              : "border-slate-200/70 text-slate-600 hover:bg-rose-50 hover:text-rose-700"
-                          }`}
+                          className="mt-1 flex w-full items-center gap-2.5 rounded-xl border-t border-white/10 px-3 py-2 text-sm font-medium text-slate-400 transition hover:bg-rose-500/10 hover:text-rose-300"
                         >
                           <LogOut className="h-4 w-4" />
                           Sign out
@@ -366,22 +303,14 @@ export function PublicLayout() {
                 <>
                   <Link
                     to="/login"
-                    className={`inline-flex items-center gap-2 rounded-full px-3.5 py-2 text-sm font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-500 ${
-                      isHome
-                        ? "text-slate-300 hover:bg-white/10 hover:text-white"
-                        : "text-slate-700 hover:bg-white/80 hover:text-slate-900"
-                    }`}
+                    className="inline-flex items-center gap-2 rounded-full px-3.5 py-2 text-sm font-semibold text-slate-300 transition hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-500"
                   >
-                    <LogIn className={`h-4 w-4 ${isHome ? "text-slate-500" : "text-slate-400"}`} />
+                    <LogIn className="h-4 w-4 text-slate-500" />
                     Sign in
                   </Link>
                   <Link
                     to="/register/patient"
-                    className={`group inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-500 focus-visible:ring-offset-2 ${
-                      isHome
-                        ? "bg-cyan-300 text-slate-950 shadow-glow-cyan hover:bg-cyan-200"
-                        : "bg-gradient-to-r from-teal-600 to-emerald-500 text-white shadow-glow-teal hover:brightness-105"
-                    }`}
+                    className="group inline-flex items-center gap-2 rounded-full bg-cyan-300 px-4 py-2 text-sm font-semibold text-slate-950 shadow-glow-cyan transition hover:bg-cyan-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-500 focus-visible:ring-offset-2"
                   >
                     Get started
                     <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
@@ -396,11 +325,7 @@ export function PublicLayout() {
               aria-label={mobileOpen ? "Close navigation menu" : "Open navigation menu"}
               aria-expanded={mobileOpen}
               aria-controls="mobile-navigation"
-              className={`inline-flex h-10 w-10 items-center justify-center rounded-xl border transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-500 lg:hidden ${
-                isHome
-                  ? "border-white/10 bg-white/5 text-slate-200 hover:bg-white/10"
-                  : "border-white/70 bg-white/60 text-slate-700 hover:bg-white"
-              }`}
+              className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-white/10 bg-white/5 text-slate-200 transition hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-500 lg:hidden"
             >
               {mobileOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
             </button>
@@ -410,9 +335,7 @@ export function PublicLayout() {
           {mobileOpen && (
             <div
               id="mobile-navigation"
-              className={`${
-                isHome ? "glass-dark" : "glass-strong"
-              } mt-2 animate-menu-in rounded-2xl p-3 lg:hidden`}
+              className="glass-dark mt-2 animate-menu-in rounded-2xl p-3 lg:hidden"
             >
               <nav aria-label="Mobile navigation" className="grid gap-1">
                 {primaryNav.map((item) => (
@@ -425,37 +348,19 @@ export function PublicLayout() {
                       [
                         "flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold transition",
                         isActive
-                          ? isHome
-                            ? "bg-white text-slate-950"
-                            : "bg-teal-600 text-white"
-                          : isHome
-                            ? "text-slate-300 hover:bg-white/10 hover:text-white"
-                            : "text-slate-700 hover:bg-white/80 hover:text-slate-900",
+                          ? "bg-white text-slate-950"
+                          : "text-slate-300 hover:bg-white/10 hover:text-white",
                       ].join(" ")
                     }
                   >
                     {({ isActive }) => (
                       <>
                         <item.icon
-                          className={`h-4 w-4 ${
-                            isActive
-                              ? isHome
-                                ? "text-slate-600"
-                                : "text-teal-100"
-                              : isHome
-                                ? "text-slate-500"
-                                : "text-slate-400"
-                          }`}
+                          className={`h-4 w-4 ${isActive ? "text-slate-600" : "text-slate-500"}`}
                         />
                         <span>{item.label}</span>
                         {item.badge && (
-                          <span
-                            className={`ml-auto rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide ${
-                              isHome
-                                ? "bg-amber-300/15 text-amber-200"
-                                : "bg-amber-100 text-amber-700"
-                            }`}
-                          >
+                          <span className="ml-auto rounded-full bg-amber-300/15 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-amber-200">
                             {item.badge}
                           </span>
                         )}
@@ -465,36 +370,16 @@ export function PublicLayout() {
                 ))}
               </nav>
 
-              <div
-                className={`mt-3 border-t pt-3 ${
-                  isHome ? "border-white/10" : "border-slate-200/70"
-                }`}
-              >
+              <div className="mt-3 border-t border-white/10 pt-3">
                 {isAuthenticated ? (
                   <div className="space-y-2">
-                    <div
-                      className={`flex items-center gap-2.5 rounded-xl px-3 py-2 ${
-                        isHome ? "bg-white/5" : "bg-white/70"
-                      }`}
-                    >
-                      <span
-                        className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-xs font-bold ${
-                          isHome
-                            ? "bg-gradient-to-br from-cyan-300 to-teal-400 text-slate-950"
-                            : "bg-gradient-to-br from-teal-500 to-emerald-600 text-white"
-                        }`}
-                      >
+                    <div className="flex items-center gap-2.5 rounded-xl bg-white/5 px-3 py-2">
+                      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-cyan-300 to-teal-400 text-xs font-bold text-slate-950">
                         {(user?.email ?? "?").slice(0, 1).toUpperCase()}
                       </span>
                       <div className="min-w-0">
-                        <p
-                          className={`truncate text-xs font-semibold ${
-                            isHome ? "text-white" : "text-slate-900"
-                          }`}
-                        >
-                          {user?.email}
-                        </p>
-                        <p className={`text-[11px] ${isHome ? "text-slate-400" : "text-slate-500"}`}>
+                        <p className="truncate text-xs font-semibold text-white">{user?.email}</p>
+                        <p className="text-[11px] text-slate-400">
                           {user?.role === "DOCTOR" ? "Doctor account" : "Patient account"}
                         </p>
                       </div>
@@ -503,11 +388,7 @@ export function PublicLayout() {
                       <Link
                         to={dashboardPath}
                         onClick={() => setMobileOpen(false)}
-                        className={`inline-flex items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold transition ${
-                          isHome
-                            ? "bg-cyan-300 text-slate-950 hover:bg-cyan-200"
-                            : "bg-teal-600 text-white hover:bg-teal-700"
-                        }`}
+                        className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-cyan-300 px-3 py-2 text-xs font-semibold text-slate-950 transition hover:bg-cyan-200"
                       >
                         <LayoutDashboard className="h-3.5 w-3.5" />
                         Dashboard
@@ -515,11 +396,7 @@ export function PublicLayout() {
                       <Link
                         to={appointmentsPath}
                         onClick={() => setMobileOpen(false)}
-                        className={`inline-flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition ${
-                          isHome
-                            ? "border-white/10 bg-white/5 text-slate-200 hover:bg-white/10"
-                            : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
-                        }`}
+                        className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-xs font-semibold text-slate-200 transition hover:bg-white/10"
                       >
                         <CalendarDays className="h-3.5 w-3.5" />
                         Appointments
@@ -528,11 +405,7 @@ export function PublicLayout() {
                     <button
                       type="button"
                       onClick={handleLogout}
-                      className={`inline-flex w-full items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold transition ${
-                        isHome
-                          ? "text-slate-400 hover:bg-rose-500/10 hover:text-rose-300"
-                          : "text-slate-500 hover:bg-rose-50 hover:text-rose-700"
-                      }`}
+                      className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold text-slate-400 transition hover:bg-rose-500/10 hover:text-rose-300"
                     >
                       <LogOut className="h-3.5 w-3.5" />
                       Sign out
@@ -543,11 +416,7 @@ export function PublicLayout() {
                     <Link
                       to="/register/patient"
                       onClick={() => setMobileOpen(false)}
-                      className={`inline-flex items-center justify-center gap-1.5 rounded-xl px-3 py-2.5 text-sm font-semibold ${
-                        isHome
-                          ? "bg-cyan-300 text-slate-950 shadow-glow-cyan hover:bg-cyan-200"
-                          : "bg-gradient-to-r from-teal-600 to-emerald-500 text-white shadow-glow-teal"
-                      }`}
+                      className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-cyan-300 px-3 py-2.5 text-sm font-semibold text-slate-950 shadow-glow-cyan hover:bg-cyan-200"
                     >
                       <UserPlus className="h-4 w-4" />
                       Patient sign up
@@ -556,27 +425,17 @@ export function PublicLayout() {
                       <Link
                         to="/register/doctor"
                         onClick={() => setMobileOpen(false)}
-                        className={`inline-flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition ${
-                          isHome
-                            ? "border-white/10 bg-white/5 text-slate-200 hover:bg-white/10"
-                            : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
-                        }`}
+                        className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-xs font-semibold text-slate-200 transition hover:bg-white/10"
                       >
-                        <Stethoscope
-                          className={`h-3.5 w-3.5 ${isHome ? "text-violet-300" : "text-indigo-500"}`}
-                        />
+                        <Stethoscope className="h-3.5 w-3.5 text-violet-300" />
                         Doctor sign up
                       </Link>
                       <Link
                         to="/login"
                         onClick={() => setMobileOpen(false)}
-                        className={`inline-flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition ${
-                          isHome
-                            ? "border-white/10 bg-white/5 text-slate-200 hover:bg-white/10"
-                            : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
-                        }`}
+                        className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-xs font-semibold text-slate-200 transition hover:bg-white/10"
                       >
-                        <LogIn className={`h-3.5 w-3.5 ${isHome ? "text-teal-300" : "text-teal-600"}`} />
+                        <LogIn className="h-3.5 w-3.5 text-teal-300" />
                         Sign in
                       </Link>
                     </div>
@@ -595,7 +454,7 @@ export function PublicLayout() {
         className={
           isHome
             ? "flex w-full flex-1 flex-col"
-            : "mx-auto w-full max-w-7xl flex-1 px-4 pb-16 pt-24 sm:px-6 sm:pt-28 lg:px-8"
+            : "locdoct-dark-surface mx-auto w-full max-w-7xl flex-1 px-4 pb-16 pt-24 sm:px-6 sm:pt-28 lg:px-8"
         }
       >
         <Outlet />
@@ -604,51 +463,28 @@ export function PublicLayout() {
       {!isHome && (
         <>
       {/* Global footer */}
-      <footer
-        className={`border-t backdrop-blur ${
-          isHome ? "border-white/10 bg-[#05070c]/80" : "border-slate-200/70 bg-white/50"
-        }`}
-      >
+      <footer className="border-t border-white/10 bg-[#05070c]/80 backdrop-blur">
         <div className="mx-auto grid w-full max-w-7xl gap-8 px-4 py-10 sm:grid-cols-2 sm:px-6 lg:grid-cols-[1.4fr_1fr_1fr] lg:px-8">
           <div>
-            <Brand dark={isHome} />
-            <p
-              className={`mt-3 max-w-sm text-sm leading-relaxed ${
-                isHome ? "text-slate-400" : "text-slate-500"
-              }`}
-            >
+            <Brand dark />
+            <p className="mt-3 max-w-sm text-sm leading-relaxed text-slate-400">
               Find verified local doctors, see live chamber availability, and book real
               appointments — without phone tag or fake confirmations.
             </p>
-            <p
-              className={`mt-4 inline-flex items-center gap-1.5 text-xs font-medium ${
-                isHome ? "text-teal-300" : "text-teal-700"
-              }`}
-            >
+            <p className="mt-4 inline-flex items-center gap-1.5 text-xs font-medium text-teal-300">
               <ShieldCheck className="h-3.5 w-3.5" />
               No fake confirmations. No synthetic availability.
             </p>
           </div>
 
           <div>
-            <p
-              className={`text-[11px] font-bold uppercase tracking-[0.18em] ${
-                isHome ? "text-slate-500" : "text-slate-400"
-              }`}
-            >
+            <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-slate-500">
               Explore
             </p>
             <ul className="mt-3 space-y-2">
               {footerNav.map((item) => (
                 <li key={item.to}>
-                  <Link
-                    to={item.to}
-                    className={`text-sm transition ${
-                      isHome
-                        ? "text-slate-400 hover:text-teal-300"
-                        : "text-slate-600 hover:text-teal-700"
-                    }`}
-                  >
+                  <Link to={item.to} className="text-sm text-slate-400 transition hover:text-teal-300">
                     {item.label}
                   </Link>
                 </li>
@@ -657,50 +493,34 @@ export function PublicLayout() {
           </div>
 
           <div>
-            <p
-              className={`text-[11px] font-bold uppercase tracking-[0.18em] ${
-                isHome ? "text-slate-500" : "text-slate-400"
-              }`}
-            >
+            <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-slate-500">
               Join LOCDOCT
             </p>
             <ul className="mt-3 space-y-2">
               <li>
                 <Link
                   to="/register/patient"
-                  className={`inline-flex items-center gap-1.5 text-sm transition ${
-                    isHome
-                      ? "text-slate-400 hover:text-teal-300"
-                      : "text-slate-600 hover:text-teal-700"
-                  }`}
+                  className="inline-flex items-center gap-1.5 text-sm text-slate-400 transition hover:text-teal-300"
                 >
-                  <UserPlus className={`h-3.5 w-3.5 ${isHome ? "text-teal-300" : "text-teal-600"}`} />
+                  <UserPlus className="h-3.5 w-3.5 text-teal-300" />
                   Create a patient account
                 </Link>
               </li>
               <li>
                 <Link
                   to="/register/doctor"
-                  className={`inline-flex items-center gap-1.5 text-sm transition ${
-                    isHome
-                      ? "text-slate-400 hover:text-teal-300"
-                      : "text-slate-600 hover:text-teal-700"
-                  }`}
+                  className="inline-flex items-center gap-1.5 text-sm text-slate-400 transition hover:text-teal-300"
                 >
-                  <Stethoscope className={`h-3.5 w-3.5 ${isHome ? "text-violet-300" : "text-indigo-500"}`} />
+                  <Stethoscope className="h-3.5 w-3.5 text-violet-300" />
                   Create a doctor account
                 </Link>
               </li>
               <li>
                 <Link
                   to="/status"
-                  className={`inline-flex items-center gap-1.5 text-sm transition ${
-                    isHome
-                      ? "text-slate-400 hover:text-teal-300"
-                      : "text-slate-600 hover:text-teal-700"
-                  }`}
+                  className="inline-flex items-center gap-1.5 text-sm text-slate-400 transition hover:text-teal-300"
                 >
-                  <Activity className={`h-3.5 w-3.5 ${isHome ? "text-cyan-300" : "text-sky-600"}`} />
+                  <Activity className="h-3.5 w-3.5 text-cyan-300" />
                   Service health
                 </Link>
               </li>
@@ -708,18 +528,14 @@ export function PublicLayout() {
           </div>
         </div>
 
-        <div className={`border-t ${isHome ? "border-white/10" : "border-slate-200/70"}`}>
-          <div
-            className={`mx-auto flex w-full max-w-7xl flex-col gap-1 px-4 py-4 text-xs sm:flex-row sm:items-center sm:justify-between sm:px-6 lg:px-8 ${
-              isHome ? "text-slate-500" : "text-slate-400"
-            }`}
-          >
+        <div className="border-t border-white/10">
+          <div className="mx-auto flex w-full max-w-7xl flex-col gap-1 px-4 py-4 text-xs text-slate-500 sm:flex-row sm:items-center sm:justify-between sm:px-6 lg:px-8">
             <p>
               © {new Date().getFullYear()} {APP_CONFIG.appName}. Built for independent local doctors
               and their patients.
             </p>
             <p className="inline-flex items-center gap-1.5">
-              <HeartPulse className={`h-3.5 w-3.5 ${isHome ? "text-teal-300" : "text-teal-500"}`} />
+              <HeartPulse className="h-3.5 w-3.5 text-teal-300" />
               Care you can trust.
             </p>
           </div>

@@ -10,8 +10,10 @@ import type {
 export function DoctorSearchPage() {
   const [q, setQ] = useState("");
   const [specialization, setSpecialization] = useState("");
-  const [latInput, setLatInput] = useState("");
-  const [lngInput, setLngInput] = useState("");
+  const [city, setCity] = useState("");
+  const [pincode, setPincode] = useState("");
+  const [area, setArea] = useState("");
+  const [gpsCoords, setGpsCoords] = useState<{ lat: number; lng: number } | null>(null);
   const [radiusKm, setRadiusKm] = useState("10");
   const [feeMinInput, setFeeMinInput] = useState("");
   const [feeMaxInput, setFeeMaxInput] = useState("");
@@ -27,7 +29,7 @@ export function DoctorSearchPage() {
   const [geoMessage, setGeoMessage] = useState<string | null>(null);
 
   const runSearch = useCallback(
-    async (targetPage: number, overrideCoords?: { lat: number; lng: number }) => {
+    async (targetPage: number, overrideCoords?: { lat: number; lng: number } | null) => {
       setLoading(true);
       setError(null);
       try {
@@ -39,33 +41,14 @@ export function DoctorSearchPage() {
         };
         if (q.trim()) params.q = q.trim();
         if (specialization.trim()) params.specialization = specialization.trim();
+        if (city.trim()) params.city = city.trim();
+        if (pincode.trim()) params.pincode = pincode.trim();
+        if (area.trim()) params.area = area.trim();
 
-        const effectiveLat =
-          overrideCoords !== undefined
-            ? overrideCoords.lat
-            : latInput.trim() !== ""
-              ? Number(latInput)
-              : undefined;
-        const effectiveLng =
-          overrideCoords !== undefined
-            ? overrideCoords.lng
-            : lngInput.trim() !== ""
-              ? Number(lngInput)
-              : undefined;
-
-        if ((effectiveLat === undefined) !== (effectiveLng === undefined)) {
-          setError("Enter both latitude and longitude to filter by distance.");
-          setLoading(false);
-          return;
-        }
-        if (effectiveLat !== undefined && effectiveLng !== undefined) {
-          if (Number.isNaN(effectiveLat) || Number.isNaN(effectiveLng)) {
-            setError("Latitude and longitude must be valid numbers.");
-            setLoading(false);
-            return;
-          }
-          params.lat = effectiveLat;
-          params.lng = effectiveLng;
+        const effectiveCoords = overrideCoords !== undefined ? overrideCoords : gpsCoords;
+        if (effectiveCoords) {
+          params.lat = effectiveCoords.lat;
+          params.lng = effectiveCoords.lng;
           params.radius_km = Number(radiusKm) || 10;
         }
 
@@ -82,7 +65,7 @@ export function DoctorSearchPage() {
         setLoading(false);
       }
     },
-    [feeMaxInput, feeMinInput, latInput, limit, lngInput, q, radiusKm, sort, specialization, verifiedOnly],
+    [area, city, feeMaxInput, feeMinInput, gpsCoords, limit, pincode, q, radiusKm, sort, specialization, verifiedOnly],
   );
 
   useEffect(() => {
@@ -101,15 +84,16 @@ export function DoctorSearchPage() {
       setGeoMessage("Browser geolocation is unavailable.");
       return;
     }
-    setGeoMessage("Requesting current location...");
+    setGeoMessage("Detecting your current area...");
     navigator.geolocation.getCurrentPosition(
       (pos) => {
-        const nextLat = Number(pos.coords.latitude.toFixed(6));
-        const nextLng = Number(pos.coords.longitude.toFixed(6));
-        setLatInput(String(nextLat));
-        setLngInput(String(nextLng));
-        setGeoMessage(`Searching near ${nextLat}, ${nextLng}`);
-        void runSearch(1, { lat: nextLat, lng: nextLng });
+        const nextCoords = {
+          lat: Number(pos.coords.latitude.toFixed(6)),
+          lng: Number(pos.coords.longitude.toFixed(6)),
+        };
+        setGpsCoords(nextCoords);
+        setGeoMessage(`Filtering doctors within ${radiusKm} km of your current device location.`);
+        void runSearch(1, nextCoords);
       },
       (err) => {
         setGeoMessage(err.message || "Could not get browser location.");
@@ -121,8 +105,10 @@ export function DoctorSearchPage() {
   const handleClearFilters = () => {
     setQ("");
     setSpecialization("");
-    setLatInput("");
-    setLngInput("");
+    setCity("");
+    setPincode("");
+    setArea("");
+    setGpsCoords(null);
     setRadiusKm("10");
     setFeeMinInput("");
     setFeeMaxInput("");
@@ -144,20 +130,20 @@ export function DoctorSearchPage() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-bold text-slate-900">Find Local Doctors &amp; Chambers</h1>
-        <p className="mt-1 text-sm text-slate-600">
-          Search independent medical practitioners by location, specialty, consultation fee, and
-          verification status.
+        <h1 className="text-2xl font-bold text-white">Find Local Doctors &amp; Chambers</h1>
+        <p className="mt-1 text-sm text-slate-300">
+          Search independent medical practitioners by city, pincode, area, specialty, consultation
+          fee, and verification status.
         </p>
       </div>
 
       <form
         onSubmit={handleSubmit}
-        className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm space-y-4"
+        className="glass-dark space-y-4 rounded-2xl p-5"
       >
         <div className="grid gap-3 md:grid-cols-3">
           <div>
-            <label htmlFor="search-q" className="block text-xs font-medium text-slate-700">
+            <label htmlFor="search-q" className="block text-xs font-medium text-slate-300">
               Doctor, Clinic, or City
             </label>
             <input
@@ -165,12 +151,12 @@ export function DoctorSearchPage() {
               type="text"
               value={q}
               onChange={(e) => setQ(e.target.value)}
-              placeholder="e.g. Sharma, Indiranagar, Bengaluru"
-              className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+              placeholder="e.g. Sharma, Heart Clinic"
+              className="mt-1 w-full rounded-lg border border-white/15 bg-slate-900/80 px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500"
             />
           </div>
           <div>
-            <label htmlFor="search-spec" className="block text-xs font-medium text-slate-700">
+            <label htmlFor="search-spec" className="block text-xs font-medium text-slate-300">
               Specialization
             </label>
             <input
@@ -179,18 +165,18 @@ export function DoctorSearchPage() {
               value={specialization}
               onChange={(e) => setSpecialization(e.target.value)}
               placeholder="e.g. Cardiology, Pediatrics"
-              className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+              className="mt-1 w-full rounded-lg border border-white/15 bg-slate-900/80 px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500"
             />
           </div>
           <div>
-            <label htmlFor="search-sort" className="block text-xs font-medium text-slate-700">
+            <label htmlFor="search-sort" className="block text-xs font-medium text-slate-300">
               Sort Results
             </label>
             <select
               id="search-sort"
               value={sort}
               onChange={(e) => setSort(e.target.value as "distance" | "fee" | "experience")}
-              className="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm"
+              className="mt-1 w-full rounded-lg border border-white/15 bg-slate-900/80 px-3 py-2 text-sm text-slate-100"
             >
               <option value="distance">Nearest first</option>
               <option value="fee">Lowest fee first</option>
@@ -199,44 +185,55 @@ export function DoctorSearchPage() {
           </div>
         </div>
 
-        <div className="grid gap-3 md:grid-cols-5">
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
           <div>
-            <label htmlFor="search-lat" className="block text-xs font-medium text-slate-700">
-              Latitude
+            <label htmlFor="search-city" className="block text-xs font-medium text-slate-300">
+              City
             </label>
             <input
-              id="search-lat"
-              type="number"
-              step="any"
-              value={latInput}
-              onChange={(e) => setLatInput(e.target.value)}
-              placeholder="12.9756"
-              className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+              id="search-city"
+              type="text"
+              value={city}
+              onChange={(e) => setCity(e.target.value)}
+              placeholder="e.g. Bengaluru"
+              className="mt-1 w-full rounded-lg border border-white/15 bg-slate-900/80 px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500"
             />
           </div>
           <div>
-            <label htmlFor="search-lng" className="block text-xs font-medium text-slate-700">
-              Longitude
+            <label htmlFor="search-pincode" className="block text-xs font-medium text-slate-300">
+              Pincode
             </label>
             <input
-              id="search-lng"
-              type="number"
-              step="any"
-              value={lngInput}
-              onChange={(e) => setLngInput(e.target.value)}
-              placeholder="77.6066"
-              className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+              id="search-pincode"
+              type="text"
+              value={pincode}
+              onChange={(e) => setPincode(e.target.value)}
+              placeholder="e.g. 560038"
+              className="mt-1 w-full rounded-lg border border-white/15 bg-slate-900/80 px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500"
             />
           </div>
           <div>
-            <label htmlFor="search-radius" className="block text-xs font-medium text-slate-700">
-              Radius (km)
+            <label htmlFor="search-area" className="block text-xs font-medium text-slate-300">
+              Area / Locality
+            </label>
+            <input
+              id="search-area"
+              type="text"
+              value={area}
+              onChange={(e) => setArea(e.target.value)}
+              placeholder="e.g. Indiranagar, MG Road"
+              className="mt-1 w-full rounded-lg border border-white/15 bg-slate-900/80 px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500"
+            />
+          </div>
+          <div>
+            <label htmlFor="search-radius" className="block text-xs font-medium text-slate-300">
+              GPS Radius
             </label>
             <select
               id="search-radius"
               value={radiusKm}
               onChange={(e) => setRadiusKm(e.target.value)}
-              className="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm"
+              className="mt-1 w-full rounded-lg border border-white/15 bg-slate-900/80 px-3 py-2 text-sm text-slate-100"
             >
               <option value="5">Within 5 km</option>
               <option value="10">Within 10 km</option>
@@ -246,7 +243,7 @@ export function DoctorSearchPage() {
             </select>
           </div>
           <div>
-            <label htmlFor="search-fee-min" className="block text-xs font-medium text-slate-700">
+            <label htmlFor="search-fee-min" className="block text-xs font-medium text-slate-300">
               Min Fee
             </label>
             <input
@@ -256,11 +253,11 @@ export function DoctorSearchPage() {
               value={feeMinInput}
               onChange={(e) => setFeeMinInput(e.target.value)}
               placeholder="0"
-              className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+              className="mt-1 w-full rounded-lg border border-white/15 bg-slate-900/80 px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500"
             />
           </div>
           <div>
-            <label htmlFor="search-fee-max" className="block text-xs font-medium text-slate-700">
+            <label htmlFor="search-fee-max" className="block text-xs font-medium text-slate-300">
               Max Fee
             </label>
             <input
@@ -270,26 +267,26 @@ export function DoctorSearchPage() {
               value={feeMaxInput}
               onChange={(e) => setFeeMaxInput(e.target.value)}
               placeholder="2000"
-              className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+              className="mt-1 w-full rounded-lg border border-white/15 bg-slate-900/80 px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500"
             />
           </div>
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-4">
-            <label className="flex items-center gap-2 text-sm text-slate-700">
+            <label className="flex items-center gap-2 text-sm text-slate-300">
               <input
                 type="checkbox"
                 checked={verifiedOnly}
                 onChange={(e) => setVerifiedOnly(e.target.checked)}
-                className="rounded border-slate-300"
+                className="rounded border-white/25 bg-slate-900 text-cyan-400"
               />
               Verified practitioners only
             </label>
             <button
               type="button"
               onClick={handleUseMyLocation}
-              className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+              className="rounded-lg border border-white/15 bg-white/5 px-3 py-1.5 text-xs font-medium text-cyan-200 transition hover:bg-white/10"
             >
               Use My Location
             </button>
@@ -299,19 +296,19 @@ export function DoctorSearchPage() {
             <button
               type="button"
               onClick={handleClearFilters}
-              className="rounded-md border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+              className="rounded-lg border border-white/15 bg-white/5 px-4 py-2 text-sm font-medium text-slate-300 transition hover:bg-white/10"
             >
               Reset
             </button>
             <button
               type="submit"
-              className="rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800"
+              className="rounded-lg bg-cyan-300 px-4 py-2 text-sm font-semibold text-slate-950 shadow-glow-cyan transition hover:bg-cyan-200"
             >
               Search Doctors
             </button>
           </div>
         </div>
-        {geoMessage && <p className="text-xs text-slate-600">{geoMessage}</p>}
+        {geoMessage && <p className="text-xs text-cyan-200/90">{geoMessage}</p>}
       </form>
 
       {error && (
@@ -333,8 +330,9 @@ export function DoctorSearchPage() {
           </p>
 
           {items.length === 0 ? (
-            <div className="rounded-xl border border-dashed border-slate-300 bg-white p-8 text-center text-sm text-slate-600">
-              No doctors matched your current filters. Try widening the radius or clearing filters.
+            <div className="glass-dark rounded-2xl border border-dashed border-white/15 p-8 text-center text-sm text-slate-300">
+              No doctors matched your current filters. Try another city, pincode, area, or clear
+              filters.
             </div>
           ) : (
             <div className="space-y-4">
@@ -426,7 +424,7 @@ export function DoctorSearchPage() {
                     </span>
                     <Link
                       to={`/doctors/${doctor.id}`}
-                      className="font-semibold text-indigo-700 hover:text-indigo-900"
+                      className="font-semibold text-cyan-300 transition hover:text-cyan-200"
                     >
                       View Full Profile &rarr;
                     </Link>

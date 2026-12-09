@@ -504,7 +504,7 @@ async def test_postgis_geo_search_filters_sorting_and_pagination(
         )
         assert [i["id"] for i in by_exp.json()["items"]] == [meera_id, priya_id, arjun_id]
 
-        # 5. Keyword & specialization filters
+        # 5. Keyword, specialization, city, pincode, and area filters
         derma = await client.get(
             "/api/v1/doctors/search",
             params={"specialization": "dermatology", "q": "Mysuru"},
@@ -512,6 +512,17 @@ async def test_postgis_geo_search_filters_sorting_and_pagination(
         assert derma.status_code == 200
         assert derma.json()["total"] == 1
         assert derma.json()["items"][0]["id"] == meera_id
+
+        by_area = await client.get(
+            "/api/v1/doctors/search",
+            params={"city": "Bengaluru", "pincode": "560038", "area": "Indiranagar"},
+        )
+        assert by_area.status_code == 200
+        assert by_area.json()["total"] == 1
+        assert by_area.json()["items"][0]["id"] == priya_id
+        assert [c["name"] for c in by_area.json()["items"][0]["chambers"]] == [
+            "Indiranagar Heart Clinic"
+        ]
 
         # 6. Coordinate pair & fee range validation errors
         bad_coords = await client.get("/api/v1/doctors/search", params={"lat": 12.97})
