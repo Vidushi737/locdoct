@@ -12,8 +12,10 @@ from app.core.security import UserRole
 from app.modules.appointments.schemas import (
     AppointmentCreate,
     AppointmentDetailOut,
+    AppointmentNoteIn,
     AppointmentOut,
     AppointmentReasonIn,
+    DailyScheduleOut,
     DoctorDashboardOut,
     DoctorRescheduleIn,
     PaginatedAppointmentsOut,
@@ -23,12 +25,14 @@ from app.modules.appointments.schemas import (
 from app.modules.appointments.service import (
     create_appointment,
     get_appointment_detail,
+    get_doctor_daily_schedule,
     get_doctor_dashboard,
     list_doctor_appointments,
     list_patient_appointments,
     request_patient_reschedule,
     reschedule_appointment_by_doctor,
     transition_appointment_status,
+    update_appointment_notes,
 )
 from app.modules.auth.models import User
 
@@ -98,6 +102,18 @@ async def read_doctor_dashboard(
     db: AsyncSession = Depends(get_db),
 ) -> DoctorDashboardOut:
     return await get_doctor_dashboard(db, user=current_user)
+
+
+@router.get("/doctor/daily-schedule", response_model=DailyScheduleOut)
+async def read_doctor_daily_schedule(
+    date_param: Annotated[date | None, Query(alias="date")] = None,
+    chamber_id: Annotated[uuid.UUID | None, Query()] = None,
+    current_user: User = Depends(require_role(UserRole.DOCTOR)),
+    db: AsyncSession = Depends(get_db),
+) -> DailyScheduleOut:
+    return await get_doctor_daily_schedule(
+        db, user=current_user, target_date=date_param, chamber_id=chamber_id
+    )
 
 
 @router.get("/appointments/{appointment_id}", response_model=AppointmentDetailOut)
@@ -187,6 +203,18 @@ async def mark_appointment_no_show(
         appointment_id=appointment_id,
         target_status="NO_SHOW",
         require_doctor=True,
+    )
+
+
+@router.patch("/appointments/{appointment_id}/notes", response_model=AppointmentOut)
+async def save_doctor_appointment_notes(
+    appointment_id: uuid.UUID,
+    payload: AppointmentNoteIn,
+    current_user: User = Depends(require_role(UserRole.DOCTOR)),
+    db: AsyncSession = Depends(get_db),
+) -> AppointmentOut:
+    return await update_appointment_notes(
+        db, user=current_user, appointment_id=appointment_id, payload=payload
     )
 
 

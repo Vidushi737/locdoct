@@ -38,7 +38,16 @@ export function DoctorPublicProfilePage() {
     if (!id) return;
     setLoading(true);
     fetchPublicDoctorProfile(id)
-      .then((data) => setDoctor(data))
+      .then((data) => {
+        setDoctor(data);
+        if (window.location.hash === "#book" && data.chambers.length > 0) {
+          const firstChamberId = data.chambers[0].id;
+          const day = defaultBookingDate();
+          setActiveChamberId(firstChamberId);
+          setBookingDate(day);
+          void loadChamberSlots(firstChamberId, day);
+        }
+      })
       .catch((err) => setError((err as NormalizedApiError).message || "Doctor not found."))
       .finally(() => setLoading(false));
   }, [id]);
@@ -193,7 +202,7 @@ export function DoctorPublicProfilePage() {
                   }
                 />
 
-                <div className="pt-2">
+                <div id={doctor.chambers[0]?.id === chamber.id ? "book" : undefined} className="pt-2">
                   <button
                     type="button"
                     onClick={() => handleOpenBooking(chamber.id)}
@@ -239,12 +248,28 @@ export function DoctorPublicProfilePage() {
                         className="rounded border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-950 space-y-1"
                       >
                         <p className="font-semibold">
-                          Appointment Request Submitted ({bookedAppointment.status})
+                          {bookedAppointment.status === "CONFIRMED"
+                            ? "Appointment Confirmed!"
+                            : `Appointment Request Submitted (${bookedAppointment.status})`}
                         </p>
                         <p>
-                          {new Date(bookedAppointment.slot_start).toLocaleString()} &bull;{" "}
-                          {bookedAppointment.chamber_name}
+                          {new Date(bookedAppointment.slot_start).toLocaleString()} &rarr;{" "}
+                          {new Date(bookedAppointment.slot_end).toLocaleTimeString([], {
+                            hour: "2-digit",
+                            minute: "2-digit",
+                          })}{" "}
+                          &bull; {bookedAppointment.chamber_name}
                         </p>
+                        {bookedAppointment.status === "PENDING" && bookedAppointment.expires_at && (
+                          <p className="text-[11px] text-amber-800">
+                            Slot temporarily held pending doctor confirmation until{" "}
+                            {new Date(bookedAppointment.expires_at).toLocaleTimeString([], {
+                              hour: "2-digit",
+                              minute: "2-digit",
+                            })}
+                            .
+                          </p>
+                        )}
                         <Link
                           to="/patient/appointments"
                           className="inline-block font-semibold text-emerald-800 underline"

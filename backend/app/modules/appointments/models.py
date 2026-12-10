@@ -34,6 +34,7 @@ class Appointment(Base):
         Index("ix_appointments_patient_status", "patient_id", "status"),
         Index("ix_appointments_doctor_status", "doctor_id", "status"),
         Index("ix_appointments_chamber_id", "chamber_id"),
+        Index("ix_appointments_status_expires", "status", "expires_at"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
@@ -55,6 +56,8 @@ class Appointment(Base):
     status: Mapped[str] = mapped_column(String(24), nullable=False, default="PENDING")
     reason: Mapped[str | None] = mapped_column(Text, nullable=True)
     cancellation_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    doctor_notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     idempotency_key: Mapped[str | None] = mapped_column(String(128), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=_utcnow

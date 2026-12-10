@@ -190,3 +190,30 @@ class ReverseGeocodeOut(BaseModel):
     cached: bool = False
     degraded: bool = False
     attribution: str = "OpenStreetMap contributors via Photon"
+
+
+class ExternalClinicOut(BaseModel):
+    """External OSM mapped healthcare clinic/practice (never bookable via LocDoct)."""
+
+    osm_id: str
+    name: str
+    category: str
+    specialty: str | None = None
+    address: str | None = None
+    phone: str | None = None
+    opening_hours: str | None = None
+    lat: float
+    lng: float
+    distance_km: float | None = None
+    registered: bool = False
+    notice: str = "Not registered on LocDoct"
+
+
+class ExternalClinicsResponseOut(BaseModel):
+    """Response envelope for external OpenStreetMap clinic/doctor discovery."""
+
+    items: list[ExternalClinicOut]
+    source: str = "overpass"
+    cached: bool = False
+    degraded: bool = False
+    attribution: str = "OpenStreetMap contributors via Overpass API"

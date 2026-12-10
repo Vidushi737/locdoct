@@ -2,6 +2,8 @@ import type {
   ChamberAvailability,
   ChamberBreak,
   ChamberSchedule,
+  DateOverrideBreakInput,
+  DateOverrideRecord,
   DoctorLeave,
   SlotRecord,
 } from "../types/api";
@@ -123,4 +125,53 @@ export async function openChamberSlot(
 export async function openSlotById(slotId: string): Promise<SlotRecord> {
   const response = await apiClient.post<SlotRecord>(`/api/v1/slots/${slotId}/open`);
   return response.data;
+}
+
+export async function createBatchChamberSchedules(
+  chamberId: string,
+  payload: {
+    weekdays: number[];
+    open_time: string;
+    close_time: string;
+    slot_duration_override_minutes?: number | null;
+    is_active?: boolean;
+    breaks?: DateOverrideBreakInput[];
+    replace_existing_for_weekdays?: boolean;
+  },
+): Promise<ChamberSchedule[]> {
+  const response = await apiClient.post<ChamberSchedule[]>(
+    `/api/v1/chambers/${chamberId}/schedules/batch`,
+    payload,
+  );
+  return response.data;
+}
+
+export async function fetchDateOverrides(chamberId: string): Promise<DateOverrideRecord[]> {
+  const response = await apiClient.get<DateOverrideRecord[]>(
+    `/api/v1/chambers/${chamberId}/overrides`,
+  );
+  return response.data;
+}
+
+export async function upsertDateOverride(
+  chamberId: string,
+  payload: {
+    override_date: string;
+    is_available: boolean;
+    open_time?: string | null;
+    close_time?: string | null;
+    slot_duration_override_minutes?: number | null;
+    breaks?: DateOverrideBreakInput[];
+    reason?: string | null;
+  },
+): Promise<DateOverrideRecord> {
+  const response = await apiClient.put<DateOverrideRecord>(
+    `/api/v1/chambers/${chamberId}/overrides`,
+    payload,
+  );
+  return response.data;
+}
+
+export async function deleteDateOverride(chamberId: string, overrideId: string): Promise<void> {
+  await apiClient.delete(`/api/v1/chambers/${chamberId}/overrides/${overrideId}`);
 }

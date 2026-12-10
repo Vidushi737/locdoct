@@ -15,6 +15,7 @@ from app.core.security import UserRole
 from app.core.storage import MalwareScanner, StorageBackend, get_storage_backend
 from app.modules.auth.models import User
 from app.modules.doctors.schemas import (
+    DoctorBookingSettingsUpdate,
     DoctorPrivateProfileOut,
     DoctorProfileUpdate,
     DoctorPublicProfileOut,
@@ -36,6 +37,7 @@ from app.modules.doctors.service import (
     read_owned_verification_document,
     search_doctors,
     submit_doctor_verification,
+    update_doctor_booking_settings,
     update_doctor_profile,
     update_doctor_qualification,
     upload_doctor_photo,
@@ -78,6 +80,18 @@ async def update_my_doctor_profile(
     settings: Settings = Depends(get_settings_dep),
 ) -> DoctorPrivateProfileOut:
     return await update_doctor_profile(
+        db, user=current_user, payload=payload, api_v1_prefix=settings.api_v1_prefix
+    )
+
+
+@router.put("/me/booking-settings", response_model=DoctorPrivateProfileOut)
+async def update_my_booking_settings(
+    payload: DoctorBookingSettingsUpdate,
+    current_user: User = Depends(require_role(UserRole.DOCTOR)),
+    db: AsyncSession = Depends(get_db),
+    settings: Settings = Depends(get_settings_dep),
+) -> DoctorPrivateProfileOut:
+    return await update_doctor_booking_settings(
         db, user=current_user, payload=payload, api_v1_prefix=settings.api_v1_prefix
     )
 
@@ -231,6 +245,8 @@ async def search_public_doctors(
     fee_max: Annotated[Decimal | None, Query(ge=Decimal("0"))] = None,
     available_on: Annotated[date | None, Query()] = None,
     consultation_day: Annotated[int | None, Query(ge=0, le=6)] = None,
+    availability_window: Annotated[Literal["today", "tomorrow", "week"] | None, Query()] = None,
+    time_of_day: Annotated[Literal["morning", "afternoon", "evening"] | None, Query()] = None,
     available_only: Annotated[bool, Query()] = False,
     verified_only: Annotated[bool, Query()] = False,
     sort: Annotated[
@@ -256,6 +272,8 @@ async def search_public_doctors(
         fee_max=fee_max,
         available_on=available_on,
         consultation_day=consultation_day,
+        availability_window=availability_window,
+        time_of_day=time_of_day,
         available_only=available_only,
         verified_only=verified_only,
         sort=sort,

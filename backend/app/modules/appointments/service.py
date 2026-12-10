@@ -4,7 +4,7 @@ import hashlib
 import json
 import uuid
 from datetime import UTC, date, datetime, time, timedelta
-from typing import Any
+from typing import Any, Literal
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import func, select
@@ -31,9 +31,13 @@ from app.modules.appointments.models import (
 from app.modules.appointments.schemas import (
     AppointmentCreate,
     AppointmentDetailOut,
+    AppointmentNoteIn,
     AppointmentOut,
     AppointmentStatus,
     AppointmentStatusHistoryOut,
+    DailyScheduleEntryOut,
+    DailyScheduleOut,
+    DailyScheduleSummaryOut,
     DoctorDashboardActivityOut,
     DoctorDashboardCountsOut,
     DoctorDashboardOut,
@@ -77,7 +81,12 @@ def _advisory_lock_key(seed: str) -> int:
 
 
 def _to_appointment_out(
-    appt: Appointment, *, chamber: Chamber, doctor: Doctor, patient: Patient
+    appt: Appointment,
+    *,
+    chamber: Chamber,
+    doctor: Doctor,
+    patient: Patient,
+    include_doctor_notes: bool = False,
 ) -> AppointmentOut:
     status_val: AppointmentStatus = appt.status  # type: ignore[assignment]
     return AppointmentOut(
@@ -91,6 +100,8 @@ def _to_appointment_out(
         status=status_val,
         reason=appt.reason,
         cancellation_reason=appt.cancellation_reason,
+        doctor_notes=appt.doctor_notes if include_doctor_notes else None,
+        expires_at=appt.expires_at,
         chamber_name=chamber.name,
         chamber_city=chamber.city,
         chamber_timezone=chamber.timezone,
@@ -155,7 +166,7 @@ async def _get_doctor_for_user(db: AsyncSession, user: User) -> Doctor:
 
 
 async def _hydrate_appointments(
-    db: AsyncSession, rows: list[Appointment]
+    db: AsyncSession, rows: list[Appointment], *, include_doctor_notes: bool = False
 ) -> list[AppointmentOut]:
     if not rows:
         return []
@@ -188,9 +199,63 @@ async def _hydrate_appointments(
             chamber=chambers[a.chamber_id],
             doctor=doctors[a.doctor_id],
             patient=patients[a.patient_id],
+            include_doctor_notes=include_doctor_notes,
         )
         for a in rows
     ]
+
+
+async def expire_stale_pending_appointments(
+    db: AsyncSession,
+    *,
+    chamber_id: uuid.UUID | None = None,
+    doctor_id: uuid.UUID | None = None,
+    patient_id: uuid.UUID | None = None,
+    now: datetime | None = None,
+) -> int:
+    """Release expired PENDING slot holds back to OPEN and record history."""
+    effective_now = now or _utcnow()
+    filters: list[Any] = [
+        Appointment.status == "PENDING",
+        Appointment.expires_at.is_not(None),
+        Appointment.expires_at <= effective_now,
+    ]
+    if chamber_id is not None:
+        filters.append(Appointment.chamber_id == chamber_id)
+    if doctor_id is not None:
+        filters.append(Appointment.doctor_id == doctor_id)
+    if patient_id is not None:
+        filters.append(Appointment.patient_id == patient_id)
+
+    expired_rows = (
+        await db.execute(
+            select(Appointment, Doctor.user_id)
+            .join(Doctor, Doctor.id == Appointment.doctor_id)
+            .where(*filters)
+            .with_for_update()
+        )
+    ).all()
+
+    if not expired_rows:
+        return 0
+
+    for appt, doctor_user_id in expired_rows:
+        appt.status = "CANCELLED"
+        appt.cancellation_reason = "Pending request expired automatically"
+        appt.expires_at = None
+        appt.updated_at = effective_now
+        await _free_slot_if_booked(db, slot_id=appt.slot_id, actor_user_id=doctor_user_id)
+        db.add(
+            AppointmentStatusHistory(
+                appointment_id=appt.id,
+                from_status="PENDING",
+                to_status="CANCELLED",
+                actor_user_id=doctor_user_id,
+                reason="Pending request expired automatically",
+            )
+        )
+    await db.flush()
+    return len(expired_rows)
 
 
 async def _reserve_slot_for_booking(
@@ -201,6 +266,7 @@ async def _reserve_slot_for_booking(
     end_utc: datetime,
     actor_user_id: uuid.UUID,
 ) -> AppointmentSlot:
+    await expire_stale_pending_appointments(db, chamber_id=chamber.id)
     req_range = Range(start_utc, end_utc, bounds="[)")
 
     overlapping_slots = (
@@ -384,14 +450,24 @@ async def create_appointment(
             actor_user_id=user.id,
         )
         req_range = Range(start_utc, end_utc, bounds="[)")
+        now = _utcnow()
+        initial_status: AppointmentStatus = (
+            "CONFIRMED" if doctor.auto_confirm_appointments else "PENDING"
+        )
+        expires_at = (
+            None
+            if initial_status == "CONFIRMED"
+            else now + timedelta(minutes=max(5, doctor.pending_expiry_minutes))
+        )
         appt = Appointment(
             patient_id=patient.id,
             doctor_id=doctor.id,
             chamber_id=chamber.id,
             slot_id=slot.id,
             slot_range=req_range,
-            status="PENDING",
+            status=initial_status,
             reason=cleaned_reason,
+            expires_at=expires_at,
             idempotency_key=idempotency_key,
         )
         db.add(appt)
@@ -401,7 +477,7 @@ async def create_appointment(
             AppointmentStatusHistory(
                 appointment_id=appt.id,
                 from_status=None,
-                to_status="PENDING",
+                to_status=initial_status,
                 to_slot_range=req_range,
                 actor_user_id=user.id,
                 reason=cleaned_reason,
@@ -409,7 +485,11 @@ async def create_appointment(
         )
         enqueue_outbox_event(
             db,
-            event_type="AppointmentRequested",
+            event_type=(
+                "AppointmentConfirmed"
+                if initial_status == "CONFIRMED"
+                else "AppointmentRequested"
+            ),
             idempotency_key=f"appt:{appt.id}:requested",
             payload={
                 "appointment_id": str(appt.id),
@@ -455,6 +535,8 @@ async def list_patient_appointments(
     limit: int,
 ) -> PaginatedAppointmentsOut:
     patient = await _get_patient_for_user(db, user)
+    if await expire_stale_pending_appointments(db, patient_id=patient.id):
+        await db.commit()
     filters: list[Any] = [Appointment.patient_id == patient.id]
     if status_filter:
         filters.append(Appointment.status == status_filter.upper())
@@ -486,6 +568,8 @@ async def list_doctor_appointments(
     limit: int,
 ) -> PaginatedAppointmentsOut:
     doctor = await _get_doctor_for_user(db, user)
+    if await expire_stale_pending_appointments(db, doctor_id=doctor.id):
+        await db.commit()
     filters: list[Any] = [Appointment.doctor_id == doctor.id]
     if status_filter:
         filters.append(Appointment.status == status_filter.upper())
@@ -517,7 +601,7 @@ async def list_doctor_appointments(
 
     total = len(filtered_appts)
     sliced = filtered_appts[(page - 1) * limit : page * limit]
-    items = await _hydrate_appointments(db, sliced)
+    items = await _hydrate_appointments(db, sliced, include_doctor_notes=True)
     return PaginatedAppointmentsOut(items=items, page=page, limit=limit, total=total)
 
 
@@ -574,7 +658,14 @@ async def get_appointment_detail(
     appt, chamber, doctor, patient = await _get_appointment_with_access_check(
         db, appointment_id=appointment_id, user=user
     )
-    base = _to_appointment_out(appt, chamber=chamber, doctor=doctor, patient=patient)
+    is_treating_doctor = doctor.user_id == user.id
+    base = _to_appointment_out(
+        appt,
+        chamber=chamber,
+        doctor=doctor,
+        patient=patient,
+        include_doctor_notes=is_treating_doctor,
+    )
     return AppointmentDetailOut(
         **base.model_dump(),
         history=[_to_history_out(h) for h in appt.history],
@@ -604,6 +695,32 @@ async def transition_appointment_status(
     cleaned_reason = reason.strip() if reason else None
     now = _utcnow()
 
+    if (
+        appt.status == "PENDING"
+        and appt.expires_at is not None
+        and appt.expires_at <= now
+        and target_status == "CONFIRMED"
+    ):
+        appt.status = "CANCELLED"
+        appt.cancellation_reason = "Pending request expired automatically"
+        appt.expires_at = None
+        appt.updated_at = now
+        await _free_slot_if_booked(db, slot_id=appt.slot_id, actor_user_id=doctor.user_id)
+        db.add(
+            AppointmentStatusHistory(
+                appointment_id=appt.id,
+                from_status="PENDING",
+                to_status="CANCELLED",
+                actor_user_id=doctor.user_id,
+                reason="Pending request expired automatically",
+            )
+        )
+        await db.commit()
+        raise ConflictError(
+            code="REQUEST_EXPIRED",
+            message="This pending appointment request expired automatically before confirmation.",
+        )
+
     if target_status == "CANCELLED" and user.role == UserRole.PATIENT.value:
         policy = await get_scheduling_policy(db)
         min_delta = timedelta(hours=policy.cancellation_min_hours)
@@ -618,6 +735,7 @@ async def transition_appointment_status(
 
     prev_status = appt.status
     appt.status = target_status
+    appt.expires_at = None
     appt.updated_at = now
     if target_status == "CANCELLED" and cleaned_reason is not None:
         appt.cancellation_reason = cleaned_reason
@@ -658,7 +776,33 @@ async def transition_appointment_status(
 
     await db.commit()
     await db.refresh(appt)
-    return _to_appointment_out(appt, chamber=chamber, doctor=doctor, patient=patient)
+    return _to_appointment_out(
+        appt,
+        chamber=chamber,
+        doctor=doctor,
+        patient=patient,
+        include_doctor_notes=(doctor.user_id == user.id),
+    )
+
+
+async def update_appointment_notes(
+    db: AsyncSession,
+    *,
+    user: User,
+    appointment_id: uuid.UUID,
+    payload: AppointmentNoteIn,
+) -> AppointmentOut:
+    """Save or update private doctor consultation notes (strictly invisible to patients)."""
+    appt, chamber, doctor, patient = await _get_appointment_with_access_check(
+        db, appointment_id=appointment_id, user=user, require_doctor=True
+    )
+    appt.doctor_notes = payload.doctor_notes.strip() if payload.doctor_notes else None
+    appt.updated_at = _utcnow()
+    await db.commit()
+    await db.refresh(appt)
+    return _to_appointment_out(
+        appt, chamber=chamber, doctor=doctor, patient=patient, include_doctor_notes=True
+    )
 
 
 async def request_patient_reschedule(
@@ -821,6 +965,8 @@ async def reschedule_appointment_by_doctor(
 
 async def get_doctor_dashboard(db: AsyncSession, *, user: User) -> DoctorDashboardOut:
     doctor = await _get_doctor_for_user(db, user)
+    if await expire_stale_pending_appointments(db, doctor_id=doctor.id):
+        await db.commit()
     now = _utcnow()
 
     rows = (
@@ -844,7 +990,9 @@ async def get_doctor_dashboard(db: AsyncSession, *, user: User) -> DoctorDashboa
         if appt.status == "COMPLETED":
             completed_count += 1
 
-        dto = _to_appointment_out(appt, chamber=chamber, doctor=doctor, patient=patient)
+        dto = _to_appointment_out(
+            appt, chamber=chamber, doctor=doctor, patient=patient, include_doctor_notes=True
+        )
         local_today = now.astimezone(ZoneInfo(chamber.timezone)).date()
         appt_local_date = dto.slot_start.astimezone(ZoneInfo(chamber.timezone)).date()
 
@@ -894,4 +1042,184 @@ async def get_doctor_dashboard(db: AsyncSession, *, user: User) -> DoctorDashboa
             total_patients=len(unique_patients),
         ),
         recent_activity=activity,
+    )
+
+
+async def get_doctor_daily_schedule(
+    db: AsyncSession,
+    *,
+    user: User,
+    target_date: date | None = None,
+    chamber_id: uuid.UUID | None = None,
+) -> DailyScheduleOut:
+    """Merge configured chamber slots and real appointments into a doctor's daily schedule."""
+    doctor = await _get_doctor_for_user(db, user)
+    if await expire_stale_pending_appointments(db, doctor_id=doctor.id):
+        await db.commit()
+
+    chamber_filters: list[Any] = [
+        Chamber.doctor_id == doctor.id,
+        Chamber.deleted_at.is_(None),
+        Chamber.is_active.is_(True),
+    ]
+    if chamber_id is not None:
+        chamber_filters.append(Chamber.id == chamber_id)
+
+    chambers = list(
+        (
+            await db.execute(
+                select(Chamber).where(*chamber_filters).order_by(Chamber.created_at.asc())
+            )
+        ).scalars().all()
+    )
+    if chamber_id is not None and not chambers:
+        raise NotFoundError(code="CHAMBER_NOT_FOUND", message="Active chamber not found.")
+
+    now = _utcnow()
+    default_tz = ZoneInfo(chambers[0].timezone) if chambers else UTC
+    resolved_date = target_date or now.astimezone(default_tz).date()
+
+    chamber_ids = [ch.id for ch in chambers]
+    appt_rows: list[tuple[Appointment, Chamber, Patient]] = []
+    if chamber_ids:
+        day_start = datetime.combine(resolved_date, time.min, tzinfo=UTC) - timedelta(days=1)
+        day_end = datetime.combine(resolved_date, time.max, tzinfo=UTC) + timedelta(days=1)
+        raw_appts = (
+            await db.execute(
+                select(Appointment, Chamber, Patient)
+                .join(Chamber, Chamber.id == Appointment.chamber_id)
+                .join(Patient, Patient.id == Appointment.patient_id)
+                .where(
+                    Appointment.doctor_id == doctor.id,
+                    Appointment.chamber_id.in_(chamber_ids),
+                    Appointment.slot_range.op("&&")(Range(day_start, day_end, bounds="[)")),
+                )
+                .order_by(Appointment.slot_range.asc())
+            )
+        ).all()
+        for appt, ch, pt in raw_appts:
+            ch_tz = ZoneInfo(ch.timezone)
+            if _to_utc(appt.slot_range.lower).astimezone(ch_tz).date() == resolved_date:
+                appt_rows.append((appt, ch, pt))
+
+    confirmed_count = 0
+    pending_count = 0
+    completed_count = 0
+    cancelled_count = 0
+    active_appts_by_slot: dict[
+        tuple[uuid.UUID, datetime, datetime], tuple[Appointment, Chamber, Patient]
+    ] = {}
+    historical_appts: list[tuple[Appointment, Chamber, Patient]] = []
+
+    for appt, ch, pt in appt_rows:
+        if appt.status == "CONFIRMED":
+            confirmed_count += 1
+        elif appt.status == "PENDING":
+            pending_count += 1
+        elif appt.status == "COMPLETED":
+            completed_count += 1
+        elif appt.status in ("CANCELLED", "REJECTED"):
+            cancelled_count += 1
+
+        s_utc = _to_utc(appt.slot_range.lower)
+        e_utc = _to_utc(appt.slot_range.upper)
+        if appt.status in ("CANCELLED", "REJECTED"):
+            historical_appts.append((appt, ch, pt))
+        else:
+            active_appts_by_slot[(ch.id, s_utc, e_utc)] = (appt, ch, pt)
+
+    entries: list[DailyScheduleEntryOut] = []
+    available_slots_count = 0
+    seen_appt_ids: set[uuid.UUID] = set()
+
+    for ch in chambers:
+        ch_tz = ZoneInfo(ch.timezone)
+        day_anchor_now = datetime.combine(resolved_date, time.min, tzinfo=ch_tz).astimezone(UTC)
+        # Ensure we see the full day's slots cleanly on today/future dates
+        today_in_tz = now.astimezone(ch_tz).date()
+        effective_now = day_anchor_now if resolved_date >= today_in_tz else now
+        generated = await compute_chamber_days_for_range(
+            db,
+            chamber=ch,
+            from_date=resolved_date,
+            to_date=resolved_date,
+            include_unavailable=True,
+            now_utc=effective_now,
+        )
+        for day in generated:
+            for slot in day.slots:
+                match = active_appts_by_slot.get((ch.id, slot.slot_start, slot.slot_end))
+                if match is not None:
+                    appt, _, pt = match
+                    seen_appt_ids.add(appt.id)
+                    dto = _to_appointment_out(
+                        appt, chamber=ch, doctor=doctor, patient=pt, include_doctor_notes=True
+                    )
+                    entries.append(
+                        DailyScheduleEntryOut(
+                            slot_start=slot.slot_start,
+                            slot_end=slot.slot_end,
+                            local_start=slot.local_start,
+                            local_end=slot.local_end,
+                            chamber_id=ch.id,
+                            chamber_name=ch.name,
+                            entry_status=dto.status,
+                            appointment=dto,
+                        )
+                    )
+                else:
+                    if slot.status == "AVAILABLE":
+                        available_slots_count += 1
+                    fallback_status: Literal["AVAILABLE", "CLOSED"] = (
+                        "AVAILABLE" if slot.status == "AVAILABLE" else "CLOSED"
+                    )
+                    entries.append(
+                        DailyScheduleEntryOut(
+                            slot_start=slot.slot_start,
+                            slot_end=slot.slot_end,
+                            local_start=slot.local_start,
+                            local_end=slot.local_end,
+                            chamber_id=ch.id,
+                            chamber_name=ch.name,
+                            entry_status=fallback_status,
+                            appointment=None,
+                        )
+                    )
+
+    # Append active appointments on custom/changed hours plus cancelled/rejected history
+    for appt, ch, pt in list(active_appts_by_slot.values()) + historical_appts:
+        if appt.id in seen_appt_ids:
+            continue
+        dto = _to_appointment_out(
+            appt, chamber=ch, doctor=doctor, patient=pt, include_doctor_notes=True
+        )
+        ch_tz = ZoneInfo(ch.timezone)
+        entries.append(
+            DailyScheduleEntryOut(
+                slot_start=dto.slot_start,
+                slot_end=dto.slot_end,
+                local_start=dto.slot_start.astimezone(ch_tz).strftime("%H:%M"),
+                local_end=dto.slot_end.astimezone(ch_tz).strftime("%H:%M"),
+                chamber_id=ch.id,
+                chamber_name=ch.name,
+                entry_status=dto.status,
+                appointment=dto,
+            )
+        )
+
+    entries.sort(key=lambda e: (e.slot_start, e.chamber_name))
+    return DailyScheduleOut(
+        date=resolved_date,
+        doctor_name=doctor.full_name,
+        chamber_id=chamber_id,
+        summary=DailyScheduleSummaryOut(
+            date=resolved_date,
+            total_appointments=len(appt_rows),
+            confirmed_count=confirmed_count,
+            pending_count=pending_count,
+            completed_count=completed_count,
+            cancelled_count=cancelled_count,
+            available_slots_count=available_slots_count,
+        ),
+        entries=entries,
     )

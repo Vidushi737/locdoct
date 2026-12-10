@@ -16,6 +16,22 @@ export function createClinicPinIcon(selected = false): L.DivIcon {
   });
 }
 
+export function createExternalClinicPinIcon(selected = false): L.DivIcon {
+  const ring = selected ? "rgba(251, 191, 36, 0.35)" : "rgba(245, 158, 11, 0.18)";
+  const border = selected ? "#fde68a" : "#f59e0b";
+  const core = selected ? "#fef3c7" : "#451a03";
+  const size = selected ? 30 : 24;
+  return L.divIcon({
+    className: "locdoct-external-pin-icon",
+    iconSize: [size, size],
+    iconAnchor: [size / 2, size],
+    popupAnchor: [0, -size + 4],
+    html: `<div style="width:${size}px;height:${size}px;display:flex;align-items:center;justify-content:center;border-radius:8px;background:${ring};border:2px dashed ${border};box-shadow:0 4px 14px rgba(245,158,11,0.3);">
+      <span style="width:${selected ? 10 : 8}px;height:${selected ? 10 : 8}px;border-radius:3px;background:${core};border:2px solid ${border};display:block;"></span>
+    </div>`,
+  });
+}
+
 export function createUserOriginIcon(): L.DivIcon {
   return L.divIcon({
     className: "locdoct-origin-icon",

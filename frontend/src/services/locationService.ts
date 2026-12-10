@@ -1,6 +1,7 @@
 import axios from "axios";
 import { APP_CONFIG } from "../app/config";
 import type {
+  ExternalClinicsResponse,
   LocationSearchResponse,
   LocationSuggestion,
   ReverseGeocodeResponse,
@@ -17,6 +18,7 @@ interface CacheEntry<T> {
 
 const searchCache = new Map<string, CacheEntry<LocationSearchResponse>>();
 const reverseCache = new Map<string, CacheEntry<ReverseGeocodeResponse>>();
+const overpassCache = new Map<string, CacheEntry<ExternalClinicsResponse>>();
 let lastPhotonCallAt = 0;
 
 function readCache<T>(cache: Map<string, CacheEntry<T>>, key: string): T | null {
@@ -106,7 +108,7 @@ export async function searchPlaces(
     };
   }
 
-  const limit = options?.limit ?? 5;
+  const limit = options?.limit ?? 7;
   const cacheKey = `${cleaned.toLowerCase()}|${limit}|${options?.lat?.toFixed(2) ?? ""}|${options?.lng?.toFixed(2) ?? ""}`;
   const cached = readCache(searchCache, cacheKey);
   if (cached) {
@@ -114,12 +116,21 @@ export async function searchPlaces(
   }
 
   await throttlePhoton();
+  if (options?.signal?.aborted) {
+    return {
+      items: [],
+      source: "photon",
+      cached: false,
+      degraded: false,
+      attribution: "OpenStreetMap contributors via Photon",
+    };
+  }
 
   if (APP_CONFIG.photonUrl) {
     try {
       const response = await axios.get<{
         features?: Array<{ geometry?: { coordinates?: [number, number] }; properties?: Record<string, unknown> }>;
-      }>(`${APP_CONFIG.photonUrl.replace(/\/$/, "")}/api`, {
+      }>(`${APP_CONFIG.photonUrl.replace(/\/$/, "")}/api/`, {
         params: {
           q: cleaned,
           limit,
@@ -143,7 +154,16 @@ export async function searchPlaces(
       };
       writeCache(searchCache, cacheKey, result);
       return result;
-    } catch {
+    } catch (err) {
+      if (axios.isCancel(err)) {
+        return {
+          items: [],
+          source: "photon",
+          cached: false,
+          degraded: false,
+          attribution: "OpenStreetMap contributors via Photon",
+        };
+      }
       // Fall through to backend Photon proxy before marking degraded
     }
   }
@@ -183,6 +203,33 @@ export async function reverseGeocode(lat: number, lng: number): Promise<ReverseG
   }
 
   await throttlePhoton();
+
+  if (APP_CONFIG.photonUrl) {
+    try {
+      const directRev = await axios.get<{
+        features?: Array<{ geometry?: { coordinates?: [number, number] }; properties?: Record<string, unknown> }>;
+      }>(`${APP_CONFIG.photonUrl.replace(/\/$/, "")}/reverse`, {
+        params: { lat: Number(lat.toFixed(6)), lon: Number(lng.toFixed(6)), lang: "en" },
+        timeout: 6000,
+      });
+      const parsed = (directRev.data.features ?? [])
+        .map(parsePhotonFeatureClient)
+        .find((item): item is LocationSuggestion => item !== null) ?? null;
+      const result: ReverseGeocodeResponse = {
+        place: parsed,
+        lat,
+        lng,
+        source: "photon",
+        cached: false,
+        degraded: false,
+        attribution: "OpenStreetMap contributors via Photon",
+      };
+      writeCache(reverseCache, key, result);
+      return result;
+    } catch {
+      // Fall back to backend reverse-geocode proxy below
+    }
+  }
 
   try {
     const response = await apiClient.get<ReverseGeocodeResponse>("/api/v1/location/reverse-geocode", {
@@ -268,7 +315,36 @@ export function detectBrowserLocation(): Promise<BrowserLocationResult> {
   });
 }
 
+export async function fetchExternalClinics(
+  lat: number,
+  lng: number,
+  radiusKm = 10,
+  limit = 25,
+): Promise<ExternalClinicsResponse> {
+  const key = `${lat.toFixed(3)}|${lng.toFixed(3)}|${radiusKm}|${limit}`;
+  const cached = readCache(overpassCache, key);
+  if (cached) {
+    return { ...cached, cached: true };
+  }
+  try {
+    const response = await apiClient.get<ExternalClinicsResponse>("/api/v1/location/external-clinics", {
+      params: { lat, lng, radius_km: radiusKm, limit },
+    });
+    writeCache(overpassCache, key, response.data);
+    return response.data;
+  } catch {
+    return {
+      items: [],
+      source: "overpass",
+      cached: false,
+      degraded: true,
+      attribution: "OpenStreetMap contributors via Overpass API",
+    };
+  }
+}
+
 export function clearLocationClientCache(): void {
   searchCache.clear();
   reverseCache.clear();
+  overpassCache.clear();
 }

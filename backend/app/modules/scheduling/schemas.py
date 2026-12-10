@@ -129,3 +129,65 @@ class ChamberAvailabilityOut(BaseModel):
     timezone: str
     slot_duration_minutes: int
     days: list[AvailabilityDayOut]
+
+
+class BatchScheduleCreate(BaseModel):
+    weekdays: list[int] = Field(min_length=1, max_length=7)
+    open_time: time
+    close_time: time
+    slot_duration_override_minutes: int | None = Field(default=None, ge=5, le=240)
+    is_active: bool = True
+    breaks: list[BreakCreate] = Field(default_factory=list)
+    replace_existing_for_weekdays: bool = False
+
+    @model_validator(mode="after")
+    def validate_batch(self) -> "BatchScheduleCreate":
+        if not self.weekdays:
+            raise ValueError("Select at least one weekday.")
+        for wd in self.weekdays:
+            if wd < 0 or wd > 6:
+                raise ValueError("Weekdays must be between 0 (Monday) and 6 (Sunday).")
+        if self.close_time <= self.open_time:
+            raise ValueError("close_time must be after open_time.")
+        for brk in self.breaks:
+            if brk.start_time < self.open_time or brk.end_time > self.close_time:
+                raise ValueError("Breaks must fall within open_time and close_time.")
+        return self
+
+
+class DateOverrideCreate(BaseModel):
+    override_date: date
+    is_available: bool = True
+    open_time: time | None = None
+    close_time: time | None = None
+    slot_duration_override_minutes: int | None = Field(default=None, ge=5, le=240)
+    breaks: list[BreakCreate] = Field(default_factory=list)
+    reason: str | None = Field(default=None, max_length=500)
+
+    @model_validator(mode="after")
+    def validate_override(self) -> "DateOverrideCreate":
+        if self.is_available:
+            if self.open_time is None or self.close_time is None:
+                raise ValueError(
+                    "open_time and close_time are required for special working hours."
+                )
+            if self.close_time <= self.open_time:
+                raise ValueError("close_time must be after open_time.")
+            for brk in self.breaks:
+                if brk.start_time < self.open_time or brk.end_time > self.close_time:
+                    raise ValueError("Breaks must fall within open_time and close_time.")
+        return self
+
+
+class DateOverrideOut(BaseModel):
+    id: uuid.UUID
+    chamber_id: uuid.UUID
+    override_date: date
+    is_available: bool
+    open_time: time | None
+    close_time: time | None
+    slot_duration_override_minutes: int | None
+    breaks: list[BreakCreate]
+    reason: str | None
+    created_at: datetime
+    updated_at: datetime

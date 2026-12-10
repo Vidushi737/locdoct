@@ -56,6 +56,11 @@ class VerificationDocumentOut(BaseModel):
     submitted_at: datetime
 
 
+class DoctorBookingSettingsUpdate(BaseModel):
+    auto_confirm_appointments: bool
+    pending_expiry_minutes: int = Field(default=30, ge=5, le=1440)
+
+
 class DoctorPrivateProfileOut(BaseModel):
     id: uuid.UUID
     user_id: uuid.UUID
@@ -71,6 +76,8 @@ class DoctorPrivateProfileOut(BaseModel):
     is_verified: bool
     verified_at: datetime | None
     verification_notes: str | None
+    auto_confirm_appointments: bool = False
+    pending_expiry_minutes: int = 30
     qualifications: list[QualificationOut]
     verification_documents: list[VerificationDocumentOut]
     created_at: datetime
@@ -113,6 +120,9 @@ class DoctorSearchItemOut(BaseModel):
     max_fee: Decimal
     currency: str
     distance_km: float | None
+    qualifications: list[str] = Field(default_factory=list)
+    today_slots_count: int = 0
+    today_next_slot: datetime | None = None
     next_available_slot: datetime | None = None
     chambers: list[ChamberSearchOut]
 

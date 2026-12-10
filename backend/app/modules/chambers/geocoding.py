@@ -211,6 +211,7 @@ class PhotonGeocodingClient:
                 timeout=self._timeout,
                 transport=self._transport,
                 headers=headers,
+                follow_redirects=True,
             ) as client:
                 response = await client.get(path, params=params)
                 self._last_request_at = time.monotonic()
@@ -245,7 +246,7 @@ class PhotonGeocodingClient:
             params["lon"] = round(lng, 4)
 
         try:
-            payload = await self._throttled_get("/api", params)
+            payload = await self._throttled_get("/api/", params)
         except (httpx.HTTPError, ValueError):
             return [], False, True
 

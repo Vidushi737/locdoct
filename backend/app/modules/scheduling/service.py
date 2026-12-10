@@ -12,11 +12,13 @@ from sqlalchemy.orm import selectinload
 
 from app.core.errors import BadRequestError, ConflictError, ForbiddenError, NotFoundError
 from app.db.system_settings import get_scheduling_policy
+from app.modules.appointments.models import Appointment
 from app.modules.auth.models import User
 from app.modules.chambers.models import Chamber
 from app.modules.doctors.models import Doctor
 from app.modules.scheduling.engine import (
     BreakWindowInput,
+    DateOverrideInput,
     GeneratedDay,
     LeaveWindowInput,
     MaterializedSlotInput,
@@ -27,14 +29,18 @@ from app.modules.scheduling.models import (
     AppointmentSlot,
     ChamberBreak,
     ChamberSchedule,
+    DateAvailabilityOverride,
     DoctorLeave,
 )
 from app.modules.scheduling.schemas import (
     AvailabilityDayOut,
     AvailabilitySlotOut,
+    BatchScheduleCreate,
     BreakCreate,
     BreakOut,
     ChamberAvailabilityOut,
+    DateOverrideCreate,
+    DateOverrideOut,
     LeaveCreate,
     LeaveOut,
     ScheduleCreate,
@@ -88,6 +94,32 @@ def _to_leave_out(leave: DoctorLeave) -> LeaveOut:
         end_date=leave.end_date,
         reason=leave.reason,
         created_at=leave.created_at,
+    )
+
+
+def _to_override_out(row: DateAvailabilityOverride) -> DateOverrideOut:
+    raw_breaks = row.breaks_json or []
+    parsed_breaks = [
+        BreakCreate(
+            start_time=time.fromisoformat(str(item["start_time"])),
+            end_time=time.fromisoformat(str(item["end_time"])),
+            label=str(item["label"]) if item.get("label") else None,
+        )
+        for item in raw_breaks
+        if isinstance(item, dict) and "start_time" in item and "end_time" in item
+    ]
+    return DateOverrideOut(
+        id=row.id,
+        chamber_id=row.chamber_id,
+        override_date=row.override_date,
+        is_available=row.is_available,
+        open_time=row.open_time,
+        close_time=row.close_time,
+        slot_duration_override_minutes=row.slot_duration_override_minutes,
+        breaks=parsed_breaks,
+        reason=row.reason,
+        created_at=row.created_at,
+        updated_at=row.updated_at,
     )
 
 
@@ -279,6 +311,144 @@ async def update_chamber_schedule(
     await db.commit()
     reloaded = await _get_owned_schedule(db, chamber_id=chamber.id, schedule_id=schedule.id)
     return _to_schedule_out(reloaded)
+
+
+async def create_batch_chamber_schedules(
+    db: AsyncSession, *, user: User, chamber_id: uuid.UUID, payload: BatchScheduleCreate
+) -> list[ScheduleOut]:
+    """Configure weekly schedule across multiple days (e.g. Mon-Sat) preserving appointments."""
+    _, chamber = await _get_owned_chamber(db, user=user, chamber_id=chamber_id)
+    unique_weekdays = sorted(set(payload.weekdays))
+
+    if payload.replace_existing_for_weekdays:
+        now = _utcnow()
+        existing_rows = (
+            await db.execute(
+                select(ChamberSchedule).where(
+                    ChamberSchedule.chamber_id == chamber.id,
+                    ChamberSchedule.weekday.in_(unique_weekdays),
+                    ChamberSchedule.deleted_at.is_(None),
+                )
+            )
+        ).scalars().all()
+        for existing in existing_rows:
+            existing.deleted_at = now
+        await db.flush()
+
+    for wd in unique_weekdays:
+        if payload.is_active and not payload.replace_existing_for_weekdays:
+            await _ensure_no_schedule_overlap(
+                db,
+                chamber_id=chamber.id,
+                weekday=wd,
+                open_time=payload.open_time,
+                close_time=payload.close_time,
+            )
+        schedule = ChamberSchedule(
+            chamber_id=chamber.id,
+            weekday=wd,
+            open_time=payload.open_time,
+            close_time=payload.close_time,
+            slot_duration_override_minutes=payload.slot_duration_override_minutes,
+            is_active=payload.is_active,
+        )
+        db.add(schedule)
+        await db.flush()
+        for brk in payload.breaks:
+            db.add(
+                ChamberBreak(
+                    schedule_id=schedule.id,
+                    start_time=brk.start_time,
+                    end_time=brk.end_time,
+                    label=brk.label.strip() if brk.label else None,
+                )
+            )
+
+    await db.commit()
+    return await list_chamber_schedules(db, user=user, chamber_id=chamber.id)
+
+
+async def list_date_overrides(
+    db: AsyncSession, *, user: User, chamber_id: uuid.UUID
+) -> list[DateOverrideOut]:
+    _, chamber = await _get_owned_chamber(db, user=user, chamber_id=chamber_id)
+    rows = (
+        await db.execute(
+            select(DateAvailabilityOverride)
+            .where(DateAvailabilityOverride.chamber_id == chamber.id)
+            .order_by(DateAvailabilityOverride.override_date.asc())
+        )
+    ).scalars().all()
+    return [_to_override_out(row) for row in rows]
+
+
+async def upsert_date_override(
+    db: AsyncSession, *, user: User, chamber_id: uuid.UUID, payload: DateOverrideCreate
+) -> DateOverrideOut:
+    _, chamber = await _get_owned_chamber(db, user=user, chamber_id=chamber_id)
+    existing = (
+        await db.execute(
+            select(DateAvailabilityOverride).where(
+                DateAvailabilityOverride.chamber_id == chamber.id,
+                DateAvailabilityOverride.override_date == payload.override_date,
+            )
+        )
+    ).scalar_one_or_none()
+    breaks_payload = [
+        {
+            "start_time": b.start_time.strftime("%H:%M"),
+            "end_time": b.end_time.strftime("%H:%M"),
+            **({"label": b.label.strip()} if b.label else {}),
+        }
+        for b in payload.breaks
+    ]
+    cleaned_reason = payload.reason.strip() if payload.reason else None
+    if existing is None:
+        existing = DateAvailabilityOverride(
+            chamber_id=chamber.id,
+            override_date=payload.override_date,
+            is_available=payload.is_available,
+            open_time=payload.open_time if payload.is_available else None,
+            close_time=payload.close_time if payload.is_available else None,
+            slot_duration_override_minutes=(
+                payload.slot_duration_override_minutes if payload.is_available else None
+            ),
+            breaks_json=breaks_payload if payload.is_available else None,
+            reason=cleaned_reason,
+        )
+        db.add(existing)
+    else:
+        existing.is_available = payload.is_available
+        existing.open_time = payload.open_time if payload.is_available else None
+        existing.close_time = payload.close_time if payload.is_available else None
+        existing.slot_duration_override_minutes = (
+            payload.slot_duration_override_minutes if payload.is_available else None
+        )
+        existing.breaks_json = breaks_payload if payload.is_available else None
+        existing.reason = cleaned_reason
+        existing.updated_at = _utcnow()
+
+    await db.commit()
+    await db.refresh(existing)
+    return _to_override_out(existing)
+
+
+async def delete_date_override(
+    db: AsyncSession, *, user: User, chamber_id: uuid.UUID, override_id: uuid.UUID
+) -> None:
+    _, chamber = await _get_owned_chamber(db, user=user, chamber_id=chamber_id)
+    existing = (
+        await db.execute(
+            select(DateAvailabilityOverride).where(
+                DateAvailabilityOverride.id == override_id,
+                DateAvailabilityOverride.chamber_id == chamber.id,
+            )
+        )
+    ).scalar_one_or_none()
+    if existing is None:
+        raise NotFoundError(code="OVERRIDE_NOT_FOUND", message="Date override not found.")
+    await db.delete(existing)
+    await db.commit()
 
 
 async def delete_chamber_schedule(
@@ -533,11 +703,38 @@ async def compute_chamber_days_for_range(
     query_start = datetime.combine(from_date - timedelta(days=1), time.min, tzinfo=UTC)
     query_end = datetime.combine(to_date + timedelta(days=2), time.max, tzinfo=UTC)
     query_range = Range(query_start, query_end, bounds="[)")
+    effective_now = now_utc or _utcnow()
+
     slot_rows = (
         await db.execute(
             select(AppointmentSlot).where(
                 AppointmentSlot.chamber_id == chamber.id,
                 AppointmentSlot.slot_range.op("&&")(query_range),
+            )
+        )
+    ).scalars().all()
+
+    expired_slot_ids = set(
+        (
+            await db.execute(
+                select(Appointment.slot_id).where(
+                    Appointment.chamber_id == chamber.id,
+                    Appointment.status == "PENDING",
+                    Appointment.expires_at.is_not(None),
+                    Appointment.expires_at <= effective_now,
+                    Appointment.slot_id.is_not(None),
+                    Appointment.slot_range.op("&&")(query_range),
+                )
+            )
+        ).scalars().all()
+    )
+
+    override_rows = (
+        await db.execute(
+            select(DateAvailabilityOverride).where(
+                DateAvailabilityOverride.chamber_id == chamber.id,
+                DateAvailabilityOverride.override_date >= from_date,
+                DateAvailabilityOverride.override_date <= to_date,
             )
         )
     ).scalars().all()
@@ -558,12 +755,31 @@ async def compute_chamber_days_for_range(
         for row in schedule_rows
     ]
     leaves = [LeaveWindowInput(start_date=lv.start_date, end_date=lv.end_date) for lv in leave_rows]
+    date_overrides = [
+        DateOverrideInput(
+            override_date=ovr.override_date,
+            is_available=ovr.is_available,
+            open_time=ovr.open_time,
+            close_time=ovr.close_time,
+            slot_duration_override_minutes=ovr.slot_duration_override_minutes,
+            breaks=tuple(
+                BreakWindowInput(
+                    start_time=time.fromisoformat(str(item["start_time"])),
+                    end_time=time.fromisoformat(str(item["end_time"])),
+                    label=str(item["label"]) if item.get("label") else None,
+                )
+                for item in (ovr.breaks_json or [])
+                if isinstance(item, dict) and "start_time" in item and "end_time" in item
+            ),
+        )
+        for ovr in override_rows
+    ]
     materialized = [
         MaterializedSlotInput(
             id=sl.id,
             start_utc=_to_utc(sl.slot_range.lower),
             end_utc=_to_utc(sl.slot_range.upper),
-            status=sl.status,  # type: ignore[arg-type]
+            status="OPEN" if sl.id in expired_slot_ids else sl.status,  # type: ignore[arg-type]
         )
         for sl in slot_rows
     ]
@@ -576,10 +792,11 @@ async def compute_chamber_days_for_range(
         schedules=rules,
         leaves=leaves,
         materialized_slots=materialized,
-        now_utc=now_utc or _utcnow(),
+        now_utc=effective_now,
         booking_min_lead_minutes=policy.booking_min_lead_minutes,
         booking_max_advance_days=policy.booking_max_advance_days,
         include_unavailable=include_unavailable,
+        date_overrides=date_overrides,
     )
 
 

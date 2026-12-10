@@ -464,3 +464,200 @@ async def test_idempotency_lifecycle_history_outbox_cancellation_and_dashboard(
         async with appt_app.state.session_factory() as db:  # type: ignore[attr-defined]
             hist_count = len((await db.execute(select(AppointmentStatusHistory))).scalars().all())
             assert hist_count == 5
+
+
+async def test_batch_schedule_overrides_pending_expiry_auto_confirm_notes_and_daily_schedule(
+    appt_app: object,
+) -> None:
+    transport = ASGITransport(app=appt_app)  # type: ignore[arg-type]
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        doc_token = await _register(
+            client, "doctor", "daily.doc@example.com", "+919866600001", "Dr. Rahul Sharma"
+        )
+        pat_a = await _register(
+            client, "patient", "daily.pat1@example.com", "+919866600002", "Aditi Sharma"
+        )
+        pat_b = await _register(
+            client, "patient", "daily.pat2@example.com", "+919866600003", "Riya Das"
+        )
+
+        # Create chamber with 30-min slots
+        ch_resp = await client.post(
+            "/api/v1/chambers",
+            headers={"Authorization": f"Bearer {doc_token}"},
+            json={
+                "name": "Sharma Clinic",
+                "address_line1": "12 Park St",
+                "city": "Kolkata",
+                "postal_code": "700016",
+                "phone": "+919866600010",
+                "consultation_fee": "500.00",
+                "currency": "INR",
+                "timezone": "Asia/Kolkata",
+                "slot_duration_minutes": 30,
+                "lat": 22.5515,
+                "lng": 88.3532,
+            },
+        )
+        assert ch_resp.status_code == 201
+        chamber_id = ch_resp.json()["id"]
+
+        # Configure Mon-Sat morning & evening sessions via batch endpoint
+        batch_morn = await client.post(
+            f"/api/v1/chambers/{chamber_id}/schedules/batch",
+            headers={"Authorization": f"Bearer {doc_token}"},
+            json={
+                "weekdays": [0, 1, 2, 3, 4, 5],
+                "open_time": "09:00",
+                "close_time": "11:00",
+                "slot_duration_override_minutes": 30,
+                "breaks": [],
+            },
+        )
+        assert batch_morn.status_code == 201
+        assert len(batch_morn.json()) == 6
+
+        # Pick tomorrow (if Sunday, add 1 more day -> Monday)
+        target_day = datetime.now(UTC).date() + timedelta(days=2)
+        if target_day.weekday() == 6:
+            target_day += timedelta(days=1)
+
+        # Override target_day with special hours 10:00..11:30 (3 slots: 10:00, 10:30, 11:00)
+        ovr_resp = await client.put(
+            f"/api/v1/chambers/{chamber_id}/overrides",
+            headers={"Authorization": f"Bearer {doc_token}"},
+            json={
+                "override_date": target_day.isoformat(),
+                "is_available": True,
+                "open_time": "10:00",
+                "close_time": "11:30",
+                "reason": "Special clinic hours",
+            },
+        )
+        assert ovr_resp.status_code == 200
+
+        avail = (
+            await client.get(
+                f"/api/v1/chambers/{chamber_id}/availability",
+                params={"from": target_day.isoformat(), "to": target_day.isoformat()},
+            )
+        ).json()
+        slots = avail["days"][0]["slots"]
+        assert [s["local_start"] for s in slots] == ["10:00", "10:30", "11:00"]
+
+        # Manual approval (auto_confirm=False, pending_expiry_minutes=5) -> creates PENDING hold
+        pol_resp = await client.put(
+            "/api/v1/doctors/me/booking-settings",
+            headers={"Authorization": f"Bearer {doc_token}"},
+            json={"auto_confirm_appointments": False, "pending_expiry_minutes": 5},
+        )
+        assert pol_resp.status_code == 200
+
+        hold_book = await client.post(
+            "/api/v1/appointments",
+            headers={"Authorization": f"Bearer {pat_a}", "Idempotency-Key": "hold-slot-1"},
+            json={
+                "chamber_id": chamber_id,
+                "slot_start": slots[0]["slot_start"],
+                "slot_end": slots[0]["slot_end"],
+                "reason": "Routine check",
+            },
+        )
+        assert hold_book.status_code == 201
+        hold_appt = hold_book.json()
+        assert hold_appt["status"] == "PENDING"
+        assert hold_appt["expires_at"] is not None
+
+        # Second patient blocked while PENDING hold active
+        blocked = await client.post(
+            "/api/v1/appointments",
+            headers={"Authorization": f"Bearer {pat_b}", "Idempotency-Key": "hold-slot-1-b"},
+            json={
+                "chamber_id": chamber_id,
+                "slot_start": slots[0]["slot_start"],
+                "slot_end": slots[0]["slot_end"],
+            },
+        )
+        assert blocked.status_code == 409
+
+        # Expire the pending hold in DB -> slot releases automatically
+        async with appt_app.state.session_factory() as db:  # type: ignore[attr-defined]
+            await db.execute(
+                text(
+                    "UPDATE appointments SET expires_at = now() - interval '1 minute' "
+                    "WHERE id = :id"
+                ),
+                {"id": hold_appt["id"]},
+            )
+            await db.commit()
+
+        # Enable auto-confirm and verify pat_b claims the released slot as CONFIRMED
+        assert (
+            await client.put(
+                "/api/v1/doctors/me/booking-settings",
+                headers={"Authorization": f"Bearer {doc_token}"},
+                json={"auto_confirm_appointments": True, "pending_expiry_minutes": 15},
+            )
+        ).status_code == 200
+
+        auto_book = await client.post(
+            "/api/v1/appointments",
+            headers={"Authorization": f"Bearer {pat_b}", "Idempotency-Key": "auto-slot-1-b"},
+            json={
+                "chamber_id": chamber_id,
+                "slot_start": slots[0]["slot_start"],
+                "slot_end": slots[0]["slot_end"],
+                "reason": "Follow up",
+            },
+        )
+        assert auto_book.status_code == 201
+        confirmed_appt = auto_book.json()
+        assert confirmed_appt["status"] == "CONFIRMED"
+        assert confirmed_appt["expires_at"] is None
+        assert "token" not in str(confirmed_appt).lower()
+
+        # Replacing weekly rules never deletes existing confirmed appointments
+        replace_batch = await client.post(
+            f"/api/v1/chambers/{chamber_id}/schedules/batch",
+            headers={"Authorization": f"Bearer {doc_token}"},
+            json={
+                "weekdays": [0, 1, 2, 3, 4, 5],
+                "open_time": "17:00",
+                "close_time": "19:00",
+                "replace_existing_for_weekdays": True,
+            },
+        )
+        assert replace_batch.status_code == 201
+
+        # Doctor saves private notes -> hidden from patient responses
+        note_resp = await client.patch(
+            f"/api/v1/appointments/{confirmed_appt['id']}/notes",
+            headers={"Authorization": f"Bearer {doc_token}"},
+            json={"doctor_notes": "Monitor BP weekly"},
+        )
+        assert note_resp.status_code == 200
+        assert note_resp.json()["doctor_notes"] == "Monitor BP weekly"
+
+        pat_detail = await client.get(
+            f"/api/v1/appointments/{confirmed_appt['id']}",
+            headers={"Authorization": f"Bearer {pat_b}"},
+        )
+        assert pat_detail.status_code == 200
+        assert pat_detail.json()["doctor_notes"] is None
+
+        # Doctor Daily Schedule merges booked CONFIRMED + cancelled hold + AVAILABLE bookable slots
+        daily = await client.get(
+            "/api/v1/doctor/daily-schedule",
+            params={"date": target_day.isoformat()},
+            headers={"Authorization": f"Bearer {doc_token}"},
+        )
+        assert daily.status_code == 200
+        djson = daily.json()
+        assert djson["summary"]["confirmed_count"] == 1
+        assert djson["summary"]["cancelled_count"] == 1
+        assert djson["summary"]["available_slots_count"] == 2
+        statuses = [entry["entry_status"] for entry in djson["entries"]]
+        assert "CONFIRMED" in statuses
+        assert "AVAILABLE" in statuses
+        confirmed_entries = [e for e in djson["entries"] if e["entry_status"] == "CONFIRMED"]
+        assert confirmed_entries[0]["appointment"]["doctor_notes"] == "Monitor BP weekly"

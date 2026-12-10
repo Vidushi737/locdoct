@@ -31,6 +31,16 @@ class LeaveWindowInput:
 
 
 @dataclass(frozen=True)
+class DateOverrideInput:
+    override_date: date
+    is_available: bool
+    open_time: time | None = None
+    close_time: time | None = None
+    slot_duration_override_minutes: int | None = None
+    breaks: tuple[BreakWindowInput, ...] = ()
+
+
+@dataclass(frozen=True)
 class MaterializedSlotInput:
     id: uuid.UUID
     start_utc: datetime
@@ -79,6 +89,7 @@ def generate_chamber_availability(
     booking_min_lead_minutes: int,
     booking_max_advance_days: int,
     include_unavailable: bool = False,
+    date_overrides: list[DateOverrideInput] | None = None,
 ) -> list[GeneratedDay]:
     """Generate availability slots minus breaks, leaves, closed/booked slots, and lead time."""
     if to_date < from_date:
@@ -106,10 +117,17 @@ def generate_chamber_availability(
     for weekday_rules in rules_by_weekday.values():
         weekday_rules.sort(key=lambda r: r.open_time)
 
+    overrides_by_date: dict[date, DateOverrideInput] = {
+        ovr.override_date: ovr for ovr in (date_overrides or [])
+    }
+
     days: list[GeneratedDay] = []
     cursor = from_date
     while cursor <= to_date:
-        on_leave = any(lv.start_date <= cursor <= lv.end_date for lv in leaves)
+        override = overrides_by_date.get(cursor)
+        on_leave = any(lv.start_date <= cursor <= lv.end_date for lv in leaves) or (
+            override is not None and not override.is_available
+        )
         if cursor < today_local or cursor > max_bookable_date or on_leave:
             days.append(
                 GeneratedDay(
@@ -125,7 +143,26 @@ def generate_chamber_availability(
         day_slots: list[GeneratedSlot] = []
         seen_ranges: set[tuple[datetime, datetime]] = set()
 
-        for rule in rules_by_weekday.get(cursor.weekday(), []):
+        if (
+            override is not None
+            and override.is_available
+            and override.open_time is not None
+            and override.close_time is not None
+        ):
+            effective_rules = [
+                ScheduleRuleInput(
+                    id=uuid.UUID(int=0),
+                    weekday=cursor.weekday(),
+                    open_time=override.open_time,
+                    close_time=override.close_time,
+                    slot_duration_override_minutes=override.slot_duration_override_minutes,
+                    breaks=override.breaks,
+                )
+            ]
+        else:
+            effective_rules = rules_by_weekday.get(cursor.weekday(), [])
+
+        for rule in effective_rules:
             duration_min = rule.slot_duration_override_minutes or default_duration_minutes
             step = timedelta(minutes=duration_min)
             open_local = datetime.combine(cursor, rule.open_time, tzinfo=tz)

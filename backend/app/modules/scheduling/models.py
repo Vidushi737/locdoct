@@ -17,7 +17,7 @@ from sqlalchemy import (
     Text,
     Time,
 )
-from sqlalchemy.dialects.postgresql import TSTZRANGE, UUID, ExcludeConstraint
+from sqlalchemy.dialects.postgresql import JSONB, TSTZRANGE, UUID, ExcludeConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
@@ -130,6 +130,33 @@ class AppointmentSlot(Base):
     updated_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_utcnow
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_utcnow, onupdate=_utcnow
+    )
+
+
+class DateAvailabilityOverride(Base):
+    """Date-specific special hours or closure overriding weekly chamber schedules."""
+
+    __tablename__ = "date_availability_overrides"
+    __table_args__ = (
+        Index("ix_date_overrides_chamber_date", "chamber_id", "override_date"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    chamber_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("chambers.id", ondelete="CASCADE"), nullable=False
+    )
+    override_date: Mapped[date] = mapped_column(Date, nullable=False)
+    is_available: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    open_time: Mapped[time | None] = mapped_column(Time, nullable=True)
+    close_time: Mapped[time | None] = mapped_column(Time, nullable=True)
+    slot_duration_override_minutes: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    breaks_json: Mapped[list[dict[str, str]] | None] = mapped_column(JSONB, nullable=True)
+    reason: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=_utcnow
     )

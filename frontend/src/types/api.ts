@@ -120,6 +120,8 @@ export interface DoctorPrivateProfile {
   is_verified: boolean;
   verified_at: string | null;
   verification_notes: string | null;
+  auto_confirm_appointments?: boolean;
+  pending_expiry_minutes?: number;
   qualifications: DoctorQualification[];
   verification_documents: VerificationDocument[];
   created_at: string;
@@ -185,6 +187,9 @@ export interface DoctorSearchItem {
   max_fee: string;
   currency: string;
   distance_km: number | null;
+  qualifications?: string[];
+  today_slots_count?: number;
+  today_next_slot?: string | null;
   next_available_slot: string | null;
   chambers: ChamberSearchItem[];
 }
@@ -209,11 +214,36 @@ export interface DoctorSearchParams {
   fee_max?: number;
   available_on?: string;
   consultation_day?: number;
+  availability_window?: "today" | "tomorrow" | "week";
+  time_of_day?: "morning" | "afternoon" | "evening";
   available_only?: boolean;
   verified_only?: boolean;
   sort?: "distance" | "availability" | "name" | "fee" | "experience";
   page?: number;
   limit?: number;
+}
+
+export interface ExternalClinicItem {
+  osm_id: string;
+  name: string;
+  category: string;
+  specialty: string | null;
+  address: string | null;
+  phone: string | null;
+  opening_hours: string | null;
+  lat: number;
+  lng: number;
+  distance_km: number | null;
+  registered: boolean;
+  notice: string;
+}
+
+export interface ExternalClinicsResponse {
+  items: ExternalClinicItem[];
+  source: string;
+  cached: boolean;
+  degraded: boolean;
+  attribution: string;
 }
 
 export interface LocationSuggestion {
@@ -319,6 +349,63 @@ export interface ChamberAvailability {
   days: AvailabilityDay[];
 }
 
+export interface DateOverrideBreakInput {
+  start_time: string;
+  end_time: string;
+  label?: string | null;
+}
+
+export interface DateOverrideRecord {
+  id: string;
+  chamber_id: string;
+  override_date: string;
+  is_available: boolean;
+  open_time: string | null;
+  close_time: string | null;
+  slot_duration_override_minutes: number | null;
+  breaks: DateOverrideBreakInput[];
+  reason: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface DailyScheduleEntry {
+  slot_start: string;
+  slot_end: string;
+  local_start: string;
+  local_end: string;
+  chamber_id: string;
+  chamber_name: string;
+  entry_status:
+    | "AVAILABLE"
+    | "CLOSED"
+    | "PENDING"
+    | "CONFIRMED"
+    | "COMPLETED"
+    | "CANCELLED"
+    | "REJECTED"
+    | "NO_SHOW";
+  appointment: Appointment | null;
+}
+
+export interface DailyScheduleSummary {
+  date: string;
+  total_appointments: number;
+  confirmed_count: number;
+  pending_count: number;
+  completed_count: number;
+  cancelled_count: number;
+  available_slots_count: number;
+}
+
+export interface DailyScheduleResponse {
+  date: string;
+  doctor_name: string;
+  chamber_id: string | null;
+  summary: DailyScheduleSummary;
+  entries: DailyScheduleEntry[];
+}
+
 export type AppointmentStatus =
   | "PENDING"
   | "CONFIRMED"
@@ -365,6 +452,8 @@ export interface Appointment {
   status: AppointmentStatus;
   reason: string | null;
   cancellation_reason: string | null;
+  doctor_notes?: string | null;
+  expires_at?: string | null;
   chamber_name: string;
   chamber_city: string;
   chamber_timezone: string;

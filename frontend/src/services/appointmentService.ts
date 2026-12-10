@@ -1,6 +1,7 @@
 import type {
   Appointment,
   AppointmentDetail,
+  DailyScheduleResponse,
   DoctorDashboard,
   PaginatedAppointments,
   RescheduleRequestItem,
@@ -131,5 +132,26 @@ export async function doctorRescheduleAppointment(
 
 export async function fetchDoctorDashboard(): Promise<DoctorDashboard> {
   const response = await apiClient.get<DoctorDashboard>("/api/v1/doctor/dashboard");
+  return response.data;
+}
+
+export async function fetchDoctorDailySchedule(params?: {
+  date?: string;
+  chamber_id?: string;
+}): Promise<DailyScheduleResponse> {
+  const response = await apiClient.get<DailyScheduleResponse>("/api/v1/doctor/daily-schedule", {
+    params,
+  });
+  return response.data;
+}
+
+export async function updateAppointmentNotes(
+  appointmentId: string,
+  doctorNotes: string | null,
+): Promise<Appointment> {
+  const response = await apiClient.patch<Appointment>(
+    `/api/v1/appointments/${appointmentId}/notes`,
+    { doctor_notes: doctorNotes?.trim() ? doctorNotes.trim() : null },
+  );
   return response.data;
 }

@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import create_async_engine
 from app.core.config import Settings
 from app.main import create_app
 from app.modules.chambers.geocoding import PhotonGeocodingClient, haversine_km
+from app.modules.chambers.overpass import OverpassClinicClient
 from app.modules.doctors.models import Doctor
 from app.modules.doctors.verification import ManualOffPlatformProvider
 
@@ -548,7 +549,7 @@ async def test_zero_cost_location_photon_metadata_haversine_and_filters(
     def _mock_photon_handler(request: httpx.Request) -> httpx.Response:
         nonlocal calls
         calls += 1
-        if request.url.path.endswith("/api"):
+        if request.url.path.rstrip("/").endswith("/api"):
             return httpx.Response(
                 200,
                 json={
@@ -759,3 +760,140 @@ async def test_zero_cost_location_photon_metadata_haversine_and_filters(
         assert degraded_resp.status_code == 200
         assert degraded_resp.json()["degraded"] is True
         assert degraded_resp.json()["items"] == []
+
+
+async def test_overpass_external_clinics_and_availability_time_filters(
+    chambers_app: object,
+) -> None:
+    overpass_payload = {
+        "elements": [
+            {
+                "type": "node",
+                "id": 9001,
+                "lat": 12.9720,
+                "lon": 77.5950,
+                "tags": {
+                    "name": "Bengaluru Neighborhood Clinic",
+                    "amenity": "clinic",
+                    "healthcare:speciality": "general",
+                    "addr:street": "MG Road",
+                    "addr:city": "Bengaluru",
+                    "phone": "+918022223333",
+                    "opening_hours": "Mo-Sa 09:00-18:00",
+                },
+            },
+            {
+                "type": "way",
+                "id": 9002,
+                "center": {"lat": 12.9750, "lon": 77.6000},
+                "tags": {
+                    "name": "Minimal Unmapped Practice",
+                    "healthcare": "doctor",
+                },
+            },
+        ]
+    }
+    mock_overpass = OverpassClinicClient(
+        base_url="https://overpass.mock/api/interpreter",
+        min_interval_seconds=0.0,
+        transport=httpx.MockTransport(
+            lambda _req: httpx.Response(200, json=overpass_payload)
+        ),
+    )
+    chambers_app.state.overpass_client = mock_overpass  # type: ignore[attr-defined]
+
+    transport = ASGITransport(app=chambers_app)  # type: ignore[arg-type]
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        ext_resp = await client.get(
+            "/api/v1/location/external-clinics",
+            params={"lat": 12.9716, "lng": 77.5946, "radius_km": 5},
+        )
+        assert ext_resp.status_code == 200
+        ext_data = ext_resp.json()
+        assert ext_data["degraded"] is False
+        assert len(ext_data["items"]) == 2
+        first, second = ext_data["items"][0], ext_data["items"][1]
+        assert first["registered"] is False
+        assert first["notice"] == "Not registered on LocDoct"
+        assert first["phone"] == "+918022223333"
+        assert second["registered"] is False
+        assert second["notice"] == "Not registered on LocDoct"
+        assert second["phone"] is None
+        assert second["specialty"] is None
+
+        # Failing Overpass degrades gracefully without 500
+        chambers_app.state.overpass_client = OverpassClinicClient(  # type: ignore[attr-defined]
+            base_url="https://overpass.down",
+            min_interval_seconds=0.0,
+            transport=httpx.MockTransport(lambda _req: httpx.Response(503)),
+        )
+        ext_down = await client.get(
+            "/api/v1/location/external-clinics",
+            params={"lat": 12.9800, "lng": 77.6100, "radius_km": 5},
+        )
+        assert ext_down.status_code == 200
+        assert ext_down.json()["degraded"] is True
+        assert ext_down.json()["items"] == []
+
+        # Doctor search supports availability_window & time_of_day filters + qualifications
+        doc_token = await _register(
+            client, "doctor", "doc.time@example.com", "+919855500001", "Dr. Morning Star"
+        )
+        qual_resp = await client.post(
+            "/api/v1/doctors/me/qualifications",
+            headers={"Authorization": f"Bearer {doc_token}"},
+            json={"degree": "MBBS, MD Medicine", "institution": "AIIMS", "completion_year": 2016},
+        )
+        assert qual_resp.status_code == 201
+
+        ch = await _create_chamber(
+            client,
+            doc_token,
+            name="Sunrise Chamber",
+            city="Bengaluru",
+            lat=12.9722,
+            lng=77.5955,
+            fee="700.00",
+        )
+        # Morning-only schedule Mon-Sun 08:00..11:30
+        batch_resp = await client.post(
+            f"/api/v1/chambers/{ch['id']}/schedules/batch",
+            headers={"Authorization": f"Bearer {doc_token}"},
+            json={
+                "weekdays": [0, 1, 2, 3, 4, 5, 6],
+                "open_time": "08:00",
+                "close_time": "11:30",
+                "is_active": True,
+                "breaks": [],
+            },
+        )
+        assert batch_resp.status_code == 201
+
+        morning_hit = await client.get(
+            "/api/v1/doctors/search",
+            params={
+                "lat": 12.9716,
+                "lng": 77.5946,
+                "radius_km": 5,
+                "availability_window": "week",
+                "time_of_day": "morning",
+            },
+        )
+        assert morning_hit.status_code == 200
+        assert morning_hit.json()["total"] == 1
+        doc_item = morning_hit.json()["items"][0]
+        assert doc_item["qualifications"] == ["MBBS, MD Medicine"]
+        assert doc_item["next_available_slot"] is not None
+
+        evening_miss = await client.get(
+            "/api/v1/doctors/search",
+            params={
+                "lat": 12.9716,
+                "lng": 77.5946,
+                "radius_km": 5,
+                "availability_window": "week",
+                "time_of_day": "evening",
+            },
+        )
+        assert evening_miss.status_code == 200
+        assert evening_miss.json()["total"] == 0

@@ -16,10 +16,13 @@ from app.modules.chambers.geocoding import (
     PhotonPlace,
     get_geocoding_provider,
 )
+from app.modules.chambers.overpass import OverpassClinicClient
 from app.modules.chambers.schemas import (
     ChamberCreate,
     ChamberOut,
     ChamberUpdate,
+    ExternalClinicOut,
+    ExternalClinicsResponseOut,
     LocationSearchResponseOut,
     LocationSuggestionOut,
     ReverseGeocodeOut,
@@ -52,6 +55,20 @@ def _get_photon_client(request: Request, settings: Settings) -> PhotonGeocodingC
         cache_ttl_seconds=settings.photon_cache_ttl_seconds,
     )
     request.app.state.photon_client = client
+    return client
+
+
+def _get_overpass_client(request: Request, settings: Settings) -> OverpassClinicClient:
+    client = getattr(request.app.state, "overpass_client", None)
+    if isinstance(client, OverpassClinicClient):
+        return client
+    client = OverpassClinicClient(
+        base_url=settings.overpass_base_url,
+        timeout_seconds=settings.overpass_timeout_seconds,
+        min_interval_seconds=settings.overpass_min_interval_seconds,
+        cache_ttl_seconds=settings.overpass_cache_ttl_seconds,
+    )
+    request.app.state.overpass_client = client
     return client
 
 
@@ -164,6 +181,41 @@ async def reverse_geocode_coordinates(
         place=_to_suggestion_out(place) if place is not None else None,
         lat=lat,
         lng=lng,
+        cached=cached,
+        degraded=degraded,
+    )
+
+
+@location_router.get("/external-clinics", response_model=ExternalClinicsResponseOut)
+async def list_external_osm_clinics(
+    request: Request,
+    lat: Annotated[float, Query(ge=-90.0, le=90.0)],
+    lng: Annotated[float, Query(ge=-180.0, le=180.0)],
+    radius_km: Annotated[float, Query(gt=0.0, le=50.0)] = 10.0,
+    limit: Annotated[int, Query(ge=1, le=50)] = 25,
+    settings: Settings = Depends(get_settings_dep),
+) -> ExternalClinicsResponseOut:
+    """Discover local clinics/practices from OpenStreetMap Overpass API (non-bookable)."""
+    client = _get_overpass_client(request, settings)
+    clinics, cached, degraded = await client.search_nearby(
+        lat=lat, lng=lng, radius_km=radius_km, limit=limit
+    )
+    return ExternalClinicsResponseOut(
+        items=[
+            ExternalClinicOut(
+                osm_id=c.osm_id,
+                name=c.name,
+                category=c.category,
+                specialty=c.specialty,
+                address=c.address,
+                phone=c.phone,
+                opening_hours=c.opening_hours,
+                lat=c.lat,
+                lng=c.lng,
+                distance_km=c.distance_km,
+            )
+            for c in clinics
+        ],
         cached=cached,
         degraded=degraded,
     )

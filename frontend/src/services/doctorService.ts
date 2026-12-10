@@ -31,6 +31,17 @@ export async function updateMyDoctorProfile(
   return response.data;
 }
 
+export async function updateMyBookingSettings(payload: {
+  auto_confirm_appointments: boolean;
+  pending_expiry_minutes: number;
+}): Promise<DoctorPrivateProfile> {
+  const response = await apiClient.put<DoctorPrivateProfile>(
+    "/api/v1/doctors/me/booking-settings",
+    payload,
+  );
+  return response.data;
+}
+
 export async function uploadDoctorPhoto(file: File): Promise<DoctorPrivateProfile> {
   const formData = new FormData();
   formData.append("file", file);
@@ -106,6 +117,8 @@ export async function searchDoctors(params: DoctorSearchParams): Promise<Paginat
   if (params.fee_max !== undefined) cleanParams.fee_max = params.fee_max;
   if (params.available_on) cleanParams.available_on = params.available_on;
   if (params.consultation_day !== undefined) cleanParams.consultation_day = params.consultation_day;
+  if (params.availability_window) cleanParams.availability_window = params.availability_window;
+  if (params.time_of_day) cleanParams.time_of_day = params.time_of_day;
   if (params.available_only !== undefined) cleanParams.available_only = params.available_only;
   if (params.verified_only !== undefined) cleanParams.verified_only = params.verified_only;
   if (params.sort) cleanParams.sort = params.sort;

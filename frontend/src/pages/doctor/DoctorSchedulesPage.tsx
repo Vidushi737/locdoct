@@ -1,21 +1,27 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { fetchMyChambers } from "../../services/chamberService";
+import { fetchMyDoctorProfile, updateMyBookingSettings } from "../../services/doctorService";
 import {
   closeChamberSlot,
+  createBatchChamberSchedules,
   createChamberSchedule,
   createMyLeave,
   deleteChamberBreak,
   deleteChamberSchedule,
+  deleteDateOverride,
   deleteMyLeave,
   fetchChamberAvailability,
   fetchChamberSchedules,
+  fetchDateOverrides,
   fetchMyLeaves,
   openSlotById,
+  upsertDateOverride,
 } from "../../services/schedulingService";
 import type {
   AvailabilitySlot,
   Chamber,
   ChamberSchedule,
+  DateOverrideRecord,
   DoctorLeave,
   NormalizedApiError,
 } from "../../types/api";
@@ -30,9 +36,32 @@ export function DoctorSchedulesPage() {
   const [chambers, setChambers] = useState<Chamber[]>([]);
   const [selectedChamberId, setSelectedChamberId] = useState<string>("");
   const [schedules, setSchedules] = useState<ChamberSchedule[]>([]);
+  const [overrides, setOverrides] = useState<DateOverrideRecord[]>([]);
   const [leaves, setLeaves] = useState<DoctorLeave[]>([]);
   const [slotDate, setSlotDate] = useState(todayIsoDate());
   const [daySlots, setDaySlots] = useState<AvailabilitySlot[]>([]);
+
+  // Batch multi-day schedule configuration
+  const [batchWeekdays, setBatchWeekdays] = useState<number[]>([0, 1, 2, 3, 4, 5]);
+  const [batchOpenTime, setBatchOpenTime] = useState("09:00");
+  const [batchCloseTime, setBatchCloseTime] = useState("13:00");
+  const [batchDuration, setBatchDuration] = useState("30");
+  const [batchBreakStart, setBatchBreakStart] = useState("");
+  const [batchBreakEnd, setBatchBreakEnd] = useState("");
+  const [batchBreakLabel, setBatchBreakLabel] = useState("");
+  const [batchReplaceExisting, setBatchReplaceExisting] = useState(false);
+
+  // Date-specific special hours or off-day override
+  const [overrideDate, setOverrideDate] = useState(todayIsoDate());
+  const [overrideAvailable, setOverrideAvailable] = useState(true);
+  const [overrideOpen, setOverrideOpen] = useState("10:00");
+  const [overrideClose, setOverrideClose] = useState("14:00");
+  const [overrideDuration, setOverrideDuration] = useState("");
+  const [overrideReason, setOverrideReason] = useState("");
+
+  // Auto-confirm vs Manual approval settings
+  const [autoConfirm, setAutoConfirm] = useState(false);
+  const [pendingExpiryMinutes, setPendingExpiryMinutes] = useState("30");
 
   const [weekday, setWeekday] = useState(0);
   const [openTime, setOpenTime] = useState("09:00");
@@ -53,12 +82,14 @@ export function DoctorSchedulesPage() {
   const loadChamberScheduling = useCallback(async (chamberId: string, day: string) => {
     if (!chamberId) return;
     try {
-      const [scheds, avail] = await Promise.all([
+      const [scheds, avail, ovrs] = await Promise.all([
         fetchChamberSchedules(chamberId),
         fetchChamberAvailability(chamberId, day, day, true),
+        fetchDateOverrides(chamberId).catch(() => []),
       ]);
       setSchedules(scheds);
       setDaySlots(avail.days[0]?.slots ?? []);
+      setOverrides(ovrs);
     } catch (err) {
       setErrorMessage((err as NormalizedApiError).message || "Failed to load chamber schedules.");
     }
@@ -68,9 +99,17 @@ export function DoctorSchedulesPage() {
     const init = async () => {
       setLoading(true);
       try {
-        const [myChambers, myLeaves] = await Promise.all([fetchMyChambers(), fetchMyLeaves()]);
+        const [myChambers, myLeaves, profile] = await Promise.all([
+          fetchMyChambers(),
+          fetchMyLeaves(),
+          fetchMyDoctorProfile().catch(() => null),
+        ]);
         setChambers(myChambers);
         setLeaves(myLeaves);
+        if (profile) {
+          setAutoConfirm(Boolean(profile.auto_confirm_appointments));
+          setPendingExpiryMinutes(String(profile.pending_expiry_minutes ?? 30));
+        }
         if (myChambers.length > 0) {
           setSelectedChamberId(myChambers[0].id);
           await loadChamberScheduling(myChambers[0].id, slotDate);
@@ -187,6 +226,96 @@ export function DoctorSchedulesPage() {
     }
   };
 
+  const toggleBatchWeekday = (dayIdx: number) => {
+    setBatchWeekdays((prev) =>
+      prev.includes(dayIdx) ? prev.filter((d) => d !== dayIdx) : [...prev, dayIdx].sort(),
+    );
+  };
+
+  const handleBatchScheduleSave = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!selectedChamberId || batchWeekdays.length === 0) return;
+    setFeedback(null);
+    setErrorMessage(null);
+    try {
+      const breaks =
+        batchBreakStart && batchBreakEnd
+          ? [
+              {
+                start_time: `${batchBreakStart}:00`,
+                end_time: `${batchBreakEnd}:00`,
+                label: batchBreakLabel || null,
+              },
+            ]
+          : [];
+      await createBatchChamberSchedules(selectedChamberId, {
+        weekdays: batchWeekdays,
+        open_time: `${batchOpenTime}:00`,
+        close_time: `${batchCloseTime}:00`,
+        slot_duration_override_minutes: batchDuration.trim() ? Number(batchDuration) : null,
+        breaks,
+        replace_existing_for_weekdays: batchReplaceExisting,
+      });
+      setFeedback(
+        "Batch weekly schedule applied cleanly. Existing confirmed appointments remain untouched.",
+      );
+      await loadChamberScheduling(selectedChamberId, slotDate);
+    } catch (err) {
+      setErrorMessage((err as NormalizedApiError).message || "Could not apply batch schedules.");
+    }
+  };
+
+  const handleSaveOverride = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!selectedChamberId) return;
+    setFeedback(null);
+    setErrorMessage(null);
+    try {
+      await upsertDateOverride(selectedChamberId, {
+        override_date: overrideDate,
+        is_available: overrideAvailable,
+        open_time: overrideAvailable ? `${overrideOpen}:00` : null,
+        close_time: overrideAvailable ? `${overrideClose}:00` : null,
+        slot_duration_override_minutes:
+          overrideAvailable && overrideDuration.trim() ? Number(overrideDuration) : null,
+        reason: overrideReason.trim() || null,
+      });
+      setOverrideReason("");
+      setFeedback(`Date override saved for ${overrideDate}.`);
+      await loadChamberScheduling(selectedChamberId, slotDate);
+    } catch (err) {
+      setErrorMessage((err as NormalizedApiError).message || "Could not save date override.");
+    }
+  };
+
+  const handleRemoveOverride = async (overrideId: string) => {
+    if (!selectedChamberId) return;
+    try {
+      await deleteDateOverride(selectedChamberId, overrideId);
+      setFeedback("Date override removed.");
+      await loadChamberScheduling(selectedChamberId, slotDate);
+    } catch (err) {
+      setErrorMessage((err as NormalizedApiError).message || "Could not remove date override.");
+    }
+  };
+
+  const handleSaveBookingSettings = async (e: FormEvent) => {
+    e.preventDefault();
+    setFeedback(null);
+    setErrorMessage(null);
+    try {
+      const updated = await updateMyBookingSettings({
+        auto_confirm_appointments: autoConfirm,
+        pending_expiry_minutes: Math.max(5, Number(pendingExpiryMinutes) || 30),
+      });
+      setAutoConfirm(Boolean(updated.auto_confirm_appointments));
+      setPendingExpiryMinutes(String(updated.pending_expiry_minutes ?? 30));
+      setFeedback("Booking confirmation & hold expiry policy updated.");
+    } catch (err) {
+      setErrorMessage((err as NormalizedApiError).message || "Could not update booking settings.");
+    }
+  };
+
   return (
     <div className="space-y-6">
       <div>
@@ -240,6 +369,299 @@ export function DoctorSchedulesPage() {
                 </option>
               ))}
             </select>
+          </div>
+
+          {/* Booking confirmation mode & batch Mon-Sat configuration */}
+          <div className="grid gap-6 lg:grid-cols-2">
+            <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-lg font-semibold text-slate-900">
+                    Multi-Day Weekly Builder
+                  </h2>
+                  <p className="text-xs text-slate-600">
+                    Set morning/evening clinic shifts across Mon–Sat with lunch breaks and slot
+                    duration. Existing confirmed appointments are never deleted.
+                  </p>
+                </div>
+                <div className="flex gap-1.5 text-xs">
+                  <button
+                    type="button"
+                    onClick={() => setBatchWeekdays([0, 1, 2, 3, 4, 5])}
+                    className="rounded border border-slate-300 px-2 py-1 hover:bg-slate-50"
+                  >
+                    Mon–Sat
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setBatchWeekdays([0, 1, 2, 3, 4])}
+                    className="rounded border border-slate-300 px-2 py-1 hover:bg-slate-50"
+                  >
+                    Mon–Fri
+                  </button>
+                </div>
+              </div>
+
+              <form onSubmit={handleBatchScheduleSave} className="space-y-3">
+                <div className="flex flex-wrap gap-1.5">
+                  {WEEKDAYS.map((name, idx) => {
+                    const selected = batchWeekdays.includes(idx);
+                    return (
+                      <button
+                        key={name}
+                        type="button"
+                        onClick={() => toggleBatchWeekday(idx)}
+                        className={`rounded-full border px-2.5 py-1 text-xs font-medium ${
+                          selected
+                            ? "border-slate-900 bg-slate-900 text-white"
+                            : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
+                        }`}
+                      >
+                        {name.slice(0, 3)}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="grid grid-cols-3 gap-2">
+                  <div>
+                    <label htmlFor="batch-open" className="block text-xs font-medium text-slate-700">
+                      Open
+                    </label>
+                    <input
+                      id="batch-open"
+                      type="time"
+                      value={batchOpenTime}
+                      onChange={(e) => setBatchOpenTime(e.target.value)}
+                      className="mt-1 w-full rounded border border-slate-300 px-2 py-1.5 text-xs"
+                      required
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="batch-close" className="block text-xs font-medium text-slate-700">
+                      Close
+                    </label>
+                    <input
+                      id="batch-close"
+                      type="time"
+                      value={batchCloseTime}
+                      onChange={(e) => setBatchCloseTime(e.target.value)}
+                      className="mt-1 w-full rounded border border-slate-300 px-2 py-1.5 text-xs"
+                      required
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="batch-dur" className="block text-xs font-medium text-slate-700">
+                      Slot (min)
+                    </label>
+                    <input
+                      id="batch-dur"
+                      type="number"
+                      min={5}
+                      max={240}
+                      value={batchDuration}
+                      onChange={(e) => setBatchDuration(e.target.value)}
+                      className="mt-1 w-full rounded border border-slate-300 px-2 py-1.5 text-xs"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-3 gap-2">
+                  <div>
+                    <label htmlFor="batch-brk-s" className="block text-xs text-slate-600">
+                      Break Start
+                    </label>
+                    <input
+                      id="batch-brk-s"
+                      type="time"
+                      value={batchBreakStart}
+                      onChange={(e) => setBatchBreakStart(e.target.value)}
+                      className="mt-1 w-full rounded border border-slate-300 px-2 py-1.5 text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="batch-brk-e" className="block text-xs text-slate-600">
+                      Break End
+                    </label>
+                    <input
+                      id="batch-brk-e"
+                      type="time"
+                      value={batchBreakEnd}
+                      onChange={(e) => setBatchBreakEnd(e.target.value)}
+                      className="mt-1 w-full rounded border border-slate-300 px-2 py-1.5 text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="batch-brk-l" className="block text-xs text-slate-600">
+                      Label
+                    </label>
+                    <input
+                      id="batch-brk-l"
+                      type="text"
+                      value={batchBreakLabel}
+                      onChange={(e) => setBatchBreakLabel(e.target.value)}
+                      placeholder="Lunch"
+                      className="mt-1 w-full rounded border border-slate-300 px-2 py-1.5 text-xs"
+                    />
+                  </div>
+                </div>
+
+                <label className="flex items-center gap-2 text-xs text-slate-700">
+                  <input
+                    type="checkbox"
+                    checked={batchReplaceExisting}
+                    onChange={(e) => setBatchReplaceExisting(e.target.checked)}
+                  />
+                  Replace existing shifts on selected days (keep off if adding evening shift alongside morning)
+                </label>
+
+                <button
+                  type="submit"
+                  disabled={batchWeekdays.length === 0}
+                  className="w-full rounded-md bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
+                >
+                  Apply to Selected Days ({batchWeekdays.length})
+                </button>
+              </form>
+            </section>
+
+            <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm space-y-5">
+              <div className="space-y-3">
+                <h2 className="text-lg font-semibold text-slate-900">
+                  Approval Mode &amp; Pending Slot Expiry
+                </h2>
+                <form onSubmit={handleSaveBookingSettings} className="space-y-3 text-xs">
+                  <label className="flex items-start gap-2.5 rounded-lg border border-slate-200 bg-slate-50 p-3">
+                    <input
+                      type="checkbox"
+                      checked={autoConfirm}
+                      onChange={(e) => setAutoConfirm(e.target.checked)}
+                      className="mt-0.5"
+                    />
+                    <span>
+                      <strong className="block text-slate-900">
+                        Automatically confirm patient appointments
+                      </strong>
+                      <span className="text-slate-600">
+                        When off, slots are held as Pending for manual doctor approval and release
+                        automatically if unconfirmed before expiry.
+                      </span>
+                    </span>
+                  </label>
+                  <div className="flex items-center gap-3">
+                    <label htmlFor="pending-expiry" className="text-slate-700 font-medium">
+                      Pending reservation expiry (minutes)
+                    </label>
+                    <input
+                      id="pending-expiry"
+                      type="number"
+                      min={5}
+                      max={1440}
+                      value={pendingExpiryMinutes}
+                      onChange={(e) => setPendingExpiryMinutes(e.target.value)}
+                      className="w-24 rounded border border-slate-300 px-2.5 py-1 text-xs"
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    className="rounded-md bg-slate-900 px-3.5 py-1.5 font-semibold text-white hover:bg-slate-800"
+                  >
+                    Save Booking Policy
+                  </button>
+                </form>
+              </div>
+
+              <div className="border-t border-slate-200 pt-4 space-y-3">
+                <h2 className="text-base font-semibold text-slate-900">
+                  Special Date Hours / Single-Day Off
+                </h2>
+                <form onSubmit={handleSaveOverride} className="space-y-2.5 text-xs">
+                  <div className="grid grid-cols-2 gap-2">
+                    <input
+                      type="date"
+                      value={overrideDate}
+                      onChange={(e) => setOverrideDate(e.target.value)}
+                      className="rounded border border-slate-300 px-2.5 py-1.5"
+                      required
+                    />
+                    <select
+                      value={overrideAvailable ? "OPEN" : "OFF"}
+                      onChange={(e) => setOverrideAvailable(e.target.value === "OPEN")}
+                      className="rounded border border-slate-300 bg-white px-2.5 py-1.5"
+                    >
+                      <option value="OPEN">Special Working Hours</option>
+                      <option value="OFF">Mark Date Unavailable / Closed</option>
+                    </select>
+                  </div>
+                  {overrideAvailable && (
+                    <div className="grid grid-cols-3 gap-2">
+                      <input
+                        type="time"
+                        value={overrideOpen}
+                        onChange={(e) => setOverrideOpen(e.target.value)}
+                        className="rounded border border-slate-300 px-2 py-1.5"
+                        required
+                      />
+                      <input
+                        type="time"
+                        value={overrideClose}
+                        onChange={(e) => setOverrideClose(e.target.value)}
+                        className="rounded border border-slate-300 px-2 py-1.5"
+                        required
+                      />
+                      <input
+                        type="number"
+                        min={5}
+                        max={240}
+                        value={overrideDuration}
+                        onChange={(e) => setOverrideDuration(e.target.value)}
+                        placeholder="Slot min"
+                        className="rounded border border-slate-300 px-2 py-1.5"
+                      />
+                    </div>
+                  )}
+                  <input
+                    type="text"
+                    value={overrideReason}
+                    onChange={(e) => setOverrideReason(e.target.value)}
+                    placeholder="Reason (e.g. Festival half-day)"
+                    className="w-full rounded border border-slate-300 px-2.5 py-1.5"
+                  />
+                  <button
+                    type="submit"
+                    className="rounded bg-indigo-700 px-3 py-1.5 font-semibold text-white hover:bg-indigo-800"
+                  >
+                    Save Date Override
+                  </button>
+                </form>
+
+                {overrides.length > 0 && (
+                  <ul className="space-y-1 text-xs">
+                    {overrides.map((ovr) => (
+                      <li
+                        key={ovr.id}
+                        className="flex items-center justify-between rounded border border-slate-200 bg-slate-50 px-3 py-1.5"
+                      >
+                        <span>
+                          <strong>{ovr.override_date}</strong>:{" "}
+                          {ovr.is_available
+                            ? `${ovr.open_time?.slice(0, 5)}–${ovr.close_time?.slice(0, 5)}`
+                            : "Closed / Off"}
+                          {ovr.reason ? ` (${ovr.reason})` : ""}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => void handleRemoveOverride(ovr.id)}
+                          className="text-red-700 hover:underline"
+                        >
+                          Remove
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            </section>
           </div>
 
           <div className="grid gap-6 lg:grid-cols-2">

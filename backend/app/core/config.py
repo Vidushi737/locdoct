@@ -77,16 +77,26 @@ class Settings(BaseSettings):
     smtp_from_email: str = Field(default="noreply@locdoct.local")
     smtp_use_tls: bool = Field(default=False)
 
-    # Zero-cost open-source geocoding & location (OpenStreetMap + Photon)
+    # Zero-cost open-source geocoding & location (OpenStreetMap + Photon + Overpass)
     photon_base_url: str = Field(default="https://photon.komoot.io")
     photon_timeout_seconds: float = Field(default=6.0, ge=1.0, le=30.0)
     photon_min_interval_seconds: float = Field(default=0.35, ge=0.0, le=10.0)
     photon_cache_ttl_seconds: int = Field(default=86400, ge=0, le=604800)
 
+    overpass_base_url: str = Field(default="https://overpass-api.de/api/interpreter")
+    overpass_timeout_seconds: float = Field(default=10.0, ge=1.0, le=30.0)
+    overpass_min_interval_seconds: float = Field(default=1.0, ge=0.0, le=15.0)
+    overpass_cache_ttl_seconds: int = Field(default=3600, ge=0, le=86400)
+
     @field_validator("photon_base_url")
     @classmethod
     def normalize_photon_url(cls, value: str) -> str:
         return value.strip().rstrip("/") or "https://photon.komoot.io"
+
+    @field_validator("overpass_base_url")
+    @classmethod
+    def normalize_overpass_url(cls, value: str) -> str:
+        return value.strip().rstrip("/") or "https://overpass-api.de/api/interpreter"
 
     @field_validator("database_url", "database_url_unpooled")
     @classmethod

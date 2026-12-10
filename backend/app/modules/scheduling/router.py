@@ -11,9 +11,12 @@ from app.core.deps import get_db, require_role
 from app.core.security import UserRole
 from app.modules.auth.models import User
 from app.modules.scheduling.schemas import (
+    BatchScheduleCreate,
     BreakCreate,
     BreakOut,
     ChamberAvailabilityOut,
+    DateOverrideCreate,
+    DateOverrideOut,
     LeaveCreate,
     LeaveOut,
     ScheduleCreate,
@@ -24,17 +27,21 @@ from app.modules.scheduling.schemas import (
 )
 from app.modules.scheduling.service import (
     add_chamber_break,
+    create_batch_chamber_schedules,
     create_chamber_schedule,
     create_doctor_leave,
     delete_chamber_break,
     delete_chamber_schedule,
+    delete_date_override,
     delete_doctor_leave,
     get_chamber_availability,
     list_chamber_schedules,
+    list_date_overrides,
     list_doctor_leaves,
     toggle_chamber_slot_by_range,
     toggle_slot_by_id,
     update_chamber_schedule,
+    upsert_date_override,
 )
 
 router = APIRouter(tags=["scheduling"])
@@ -61,6 +68,22 @@ async def post_schedule(
     db: AsyncSession = Depends(get_db),
 ) -> ScheduleOut:
     return await create_chamber_schedule(
+        db, user=current_user, chamber_id=chamber_id, payload=payload
+    )
+
+
+@router.post(
+    "/chambers/{chamber_id}/schedules/batch",
+    response_model=list[ScheduleOut],
+    status_code=status.HTTP_201_CREATED,
+)
+async def post_batch_schedules(
+    chamber_id: uuid.UUID,
+    payload: BatchScheduleCreate,
+    current_user: User = Depends(require_role(UserRole.DOCTOR)),
+    db: AsyncSession = Depends(get_db),
+) -> list[ScheduleOut]:
+    return await create_batch_chamber_schedules(
         db, user=current_user, chamber_id=chamber_id, payload=payload
     )
 
@@ -168,6 +191,41 @@ async def remove_my_leave(
     db: AsyncSession = Depends(get_db),
 ) -> Response:
     await delete_doctor_leave(db, user=current_user, leave_id=leave_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.get("/chambers/{chamber_id}/overrides", response_model=list[DateOverrideOut])
+async def get_chamber_overrides(
+    chamber_id: uuid.UUID,
+    current_user: User = Depends(require_role(UserRole.DOCTOR)),
+    db: AsyncSession = Depends(get_db),
+) -> list[DateOverrideOut]:
+    return await list_date_overrides(db, user=current_user, chamber_id=chamber_id)
+
+
+@router.put("/chambers/{chamber_id}/overrides", response_model=DateOverrideOut)
+async def put_chamber_override(
+    chamber_id: uuid.UUID,
+    payload: DateOverrideCreate,
+    current_user: User = Depends(require_role(UserRole.DOCTOR)),
+    db: AsyncSession = Depends(get_db),
+) -> DateOverrideOut:
+    return await upsert_date_override(db, user=current_user, chamber_id=chamber_id, payload=payload)
+
+
+@router.delete(
+    "/chambers/{chamber_id}/overrides/{override_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+async def remove_chamber_override(
+    chamber_id: uuid.UUID,
+    override_id: uuid.UUID,
+    current_user: User = Depends(require_role(UserRole.DOCTOR)),
+    db: AsyncSession = Depends(get_db),
+) -> Response:
+    await delete_date_override(
+        db, user=current_user, chamber_id=chamber_id, override_id=override_id
+    )
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 

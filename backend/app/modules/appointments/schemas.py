@@ -1,7 +1,7 @@
 """Pydantic schemas for appointments, lifecycle history, reschedules, and doctor dashboard."""
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from typing import Literal
 
 from pydantic import BaseModel, Field, model_validator
@@ -95,6 +95,8 @@ class AppointmentOut(BaseModel):
     status: AppointmentStatus
     reason: str | None
     cancellation_reason: str | None
+    doctor_notes: str | None = None
+    expires_at: datetime | None = None
     chamber_name: str
     chamber_city: str
     chamber_timezone: str
@@ -144,3 +146,45 @@ class DoctorDashboardOut(BaseModel):
     upcoming: list[AppointmentOut]
     counts: DoctorDashboardCountsOut
     recent_activity: list[DoctorDashboardActivityOut]
+
+
+class AppointmentNoteIn(BaseModel):
+    doctor_notes: str | None = Field(default=None, max_length=4000)
+
+
+class DailyScheduleEntryOut(BaseModel):
+    slot_start: datetime
+    slot_end: datetime
+    local_start: str
+    local_end: str
+    chamber_id: uuid.UUID
+    chamber_name: str
+    entry_status: Literal[
+        "AVAILABLE",
+        "CLOSED",
+        "PENDING",
+        "CONFIRMED",
+        "COMPLETED",
+        "CANCELLED",
+        "REJECTED",
+        "NO_SHOW",
+    ]
+    appointment: AppointmentOut | None = None
+
+
+class DailyScheduleSummaryOut(BaseModel):
+    date: date
+    total_appointments: int
+    confirmed_count: int
+    pending_count: int
+    completed_count: int
+    cancelled_count: int
+    available_slots_count: int
+
+
+class DailyScheduleOut(BaseModel):
+    date: date
+    doctor_name: str
+    chamber_id: uuid.UUID | None = None
+    summary: DailyScheduleSummaryOut
+    entries: list[DailyScheduleEntryOut]

@@ -1,18 +1,20 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
-import { Crosshair, List, Map as MapIcon, MapPin, Navigation } from "lucide-react";
+import { Calendar, Clock, Crosshair, List, Map as MapIcon, MapPin, Navigation, Phone } from "lucide-react";
 import { DoctorDiscoveryMap } from "../../components/location/DoctorDiscoveryMap";
 import { PhotonAutocompleteInput } from "../../components/location/PhotonAutocompleteInput";
 import { searchDoctors } from "../../services/doctorService";
 import {
   buildOsmDirectionsUrl,
   detectBrowserLocation,
+  fetchExternalClinics,
   formatAreaCityState,
   reverseGeocode,
 } from "../../services/locationService";
 import type {
   DoctorSearchItem,
   DoctorSearchParams,
+  ExternalClinicItem,
   LocationSuggestion,
   NormalizedApiError,
 } from "../../types/api";
@@ -40,6 +42,8 @@ export function DoctorSearchPage() {
   const [detectedPlaceLabel, setDetectedPlaceLabel] = useState<string | null>(null);
   const [radiusKm, setRadiusKm] = useState("10");
   const [consultationDay, setConsultationDay] = useState("");
+  const [availabilityWindow, setAvailabilityWindow] = useState<"" | "today" | "tomorrow" | "week">("");
+  const [timeOfDay, setTimeOfDay] = useState<"" | "morning" | "afternoon" | "evening">("");
   const [availableOnly, setAvailableOnly] = useState(false);
   const [feeMinInput, setFeeMinInput] = useState("");
   const [feeMaxInput, setFeeMaxInput] = useState("");
@@ -52,9 +56,14 @@ export function DoctorSearchPage() {
   const [viewMode, setViewMode] = useState<"list" | "map">("list");
   const [pickOriginMode, setPickOriginMode] = useState(false);
   const [selectedDoctorId, setSelectedDoctorId] = useState<string | null>(null);
+  const [selectedExternalId, setSelectedExternalId] = useState<string | null>(null);
 
   const [items, setItems] = useState<DoctorSearchItem[]>([]);
   const [total, setTotal] = useState(0);
+  const [externalClinics, setExternalClinics] = useState<ExternalClinicItem[]>([]);
+  const [externalLoading, setExternalLoading] = useState(false);
+  const [externalDegraded, setExternalDegraded] = useState(false);
+  const [showLocationBar, setShowLocationBar] = useState(true);
   const [limit] = useState(10);
   const [loading, setLoading] = useState(true);
   const [detecting, setDetecting] = useState(false);
@@ -70,6 +79,8 @@ export function DoctorSearchPage() {
         city?: string;
         area?: string;
         pincode?: string;
+        availabilityWindow?: "" | "today" | "tomorrow" | "week";
+        timeOfDay?: "" | "morning" | "afternoon" | "evening";
       },
     ) => {
       setLoading(true);
@@ -105,12 +116,33 @@ export function DoctorSearchPage() {
         if (consultationDay !== "") {
           params.consultation_day = Number(consultationDay);
         }
+        const effectiveWindow =
+          overrides?.availabilityWindow !== undefined
+            ? overrides.availabilityWindow
+            : availabilityWindow;
+        const effectiveTimeOfDay =
+          overrides?.timeOfDay !== undefined ? overrides.timeOfDay : timeOfDay;
+        if (effectiveWindow) params.availability_window = effectiveWindow;
+        if (effectiveTimeOfDay) params.time_of_day = effectiveTimeOfDay;
         if (availableOnly) {
           params.available_only = true;
         }
 
         if (feeMinInput.trim() !== "") params.fee_min = Number(feeMinInput);
         if (feeMaxInput.trim() !== "") params.fee_max = Number(feeMaxInput);
+
+        if (effectiveCoords) {
+          setExternalLoading(true);
+          void fetchExternalClinics(effectiveCoords.lat, effectiveCoords.lng, effectiveRadius)
+            .then((ext) => {
+              setExternalClinics(ext.items);
+              setExternalDegraded(ext.degraded);
+            })
+            .finally(() => setExternalLoading(false));
+        } else {
+          setExternalClinics([]);
+          setExternalDegraded(false);
+        }
 
         const data = await searchDoctors(params);
         setItems(data.items);
@@ -131,6 +163,7 @@ export function DoctorSearchPage() {
     },
     [
       area,
+      availabilityWindow,
       availableOnly,
       city,
       consultationDay,
@@ -143,6 +176,7 @@ export function DoctorSearchPage() {
       radiusKm,
       sort,
       specialization,
+      timeOfDay,
       verifiedOnly,
     ],
   );
@@ -231,12 +265,17 @@ export function DoctorSearchPage() {
     setDetectedPlaceLabel(null);
     setRadiusKm("10");
     setConsultationDay("");
+    setAvailabilityWindow("");
+    setTimeOfDay("");
     setAvailableOnly(false);
     setFeeMinInput("");
     setFeeMaxInput("");
     setVerifiedOnly(false);
     setSort("distance");
     setPickOriginMode(false);
+    setSelectedExternalId(null);
+    setExternalClinics([]);
+    setExternalDegraded(false);
     setGeoMessage(null);
     setError(null);
     void searchDoctors({ page: 1, limit, sort: "distance" })
@@ -299,64 +338,93 @@ export function DoctorSearchPage() {
       </div>
 
       <form onSubmit={handleSubmit} className="glass-dark space-y-4 rounded-2xl p-5">
-        {/* Location search & quick detection row */}
-        <div className="grid gap-3 lg:grid-cols-12">
-          <div className="lg:col-span-6">
-            <PhotonAutocompleteInput
-              id="search-photon-location"
-              label="Search Area, City, or PIN Code (OpenStreetMap / Photon)"
-              placeholder="e.g. Indiranagar, Bengaluru, or 560038"
-              value={locationQuery}
-              onChange={setLocationQuery}
-              onSelect={handleLocationSuggestionSelect}
-              biasCoords={gpsCoords}
-            />
+        {/* Practo-style current selected location header */}
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-cyan-400/20 bg-slate-900/70 px-4 py-3">
+          <div className="flex items-center gap-2.5 text-xs">
+            <MapPin className="h-4 w-4 shrink-0 text-cyan-300" />
+            <div>
+              <span className="text-slate-400">Selected location: </span>
+              <strong className="text-white">
+                {detectedPlaceLabel || (city ? `${area ? `${area}, ` : ""}${city}` : "All India (search or detect nearby)")}
+              </strong>
+              {gpsCoords && (
+                <span className="ml-2 rounded-full bg-cyan-500/15 px-2 py-0.5 text-[10px] text-cyan-200">
+                  Within {radiusKm} km
+                </span>
+              )}
+            </div>
           </div>
-
-          <div className="flex flex-wrap items-end gap-2 lg:col-span-6">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setShowLocationBar((prev) => !prev)}
+              className="rounded-lg border border-white/15 bg-white/5 px-2.5 py-1.5 text-xs font-medium text-slate-200 hover:bg-white/10"
+            >
+              {showLocationBar ? "Hide Location Search" : "Change Location"}
+            </button>
             <button
               type="button"
               disabled={detecting}
               onClick={() => void handleUseMyLocation()}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-cyan-400/35 bg-cyan-500/15 px-3.5 py-2.5 text-xs font-semibold text-cyan-100 transition hover:bg-cyan-500/25 disabled:opacity-60"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-cyan-400/35 bg-cyan-500/15 px-3 py-1.5 text-xs font-semibold text-cyan-100 transition hover:bg-cyan-500/25 disabled:opacity-60"
             >
               <Crosshair className="h-3.5 w-3.5" />
-              {detecting ? "Detecting location..." : "Use My Current Location"}
+              {detecting ? "Detecting..." : "Use My Current Location"}
             </button>
+          </div>
+        </div>
 
-            <button
-              type="button"
-              onClick={() => {
-                setViewMode("map");
-                setPickOriginMode((prev) => !prev);
-              }}
-              className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2.5 text-xs font-semibold transition ${
-                pickOriginMode
-                  ? "border-emerald-400/50 bg-emerald-500/20 text-emerald-100"
-                  : "border-white/15 bg-white/5 text-slate-200 hover:bg-white/10"
-              }`}
-            >
-              <MapPin className="h-3.5 w-3.5" />
-              {pickOriginMode ? "Click Map Now..." : "Select on Map"}
-            </button>
+        {/* Location search & quick detection row */}
+        {showLocationBar && (
+          <div className="grid gap-3 lg:grid-cols-12">
+            <div className="lg:col-span-7">
+              <PhotonAutocompleteInput
+                id="search-photon-location"
+                label="Search Area, City, or PIN Code (OpenStreetMap / Photon)"
+                placeholder="e.g. Indiranagar, Bengaluru, or 560038"
+                value={locationQuery}
+                onChange={setLocationQuery}
+                onSelect={handleLocationSuggestionSelect}
+                biasCoords={gpsCoords}
+              />
+            </div>
 
-            {gpsCoords && (
+            <div className="flex flex-wrap items-end gap-2 lg:col-span-5">
               <button
                 type="button"
                 onClick={() => {
-                  setGpsCoords(null);
-                  setDetectedPlaceLabel(null);
-                  setLocationQuery("");
-                  setGeoMessage(null);
-                  void runSearch(1, { coords: null });
+                  setViewMode("map");
+                  setPickOriginMode((prev) => !prev);
                 }}
-                className="rounded-xl border border-white/15 bg-white/5 px-3 py-2.5 text-xs text-slate-300 hover:bg-white/10"
+                className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2.5 text-xs font-semibold transition ${
+                  pickOriginMode
+                    ? "border-emerald-400/50 bg-emerald-500/20 text-emerald-100"
+                    : "border-white/15 bg-white/5 text-slate-200 hover:bg-white/10"
+                }`}
               >
-                Clear Pin
+                <MapPin className="h-3.5 w-3.5" />
+                {pickOriginMode ? "Click Map Now..." : "Select on Map"}
               </button>
-            )}
+
+              {gpsCoords && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setGpsCoords(null);
+                    setDetectedPlaceLabel(null);
+                    setLocationQuery("");
+                    setExternalClinics([]);
+                    setGeoMessage(null);
+                    void runSearch(1, { coords: null });
+                  }}
+                  className="rounded-xl border border-white/15 bg-white/5 px-3 py-2.5 text-xs text-slate-300 hover:bg-white/10"
+                >
+                  Clear Pin
+                </button>
+              )}
+            </div>
           </div>
-        </div>
+        )}
 
         {/* Distance radius selector (2, 5, 10, 25, 50 km) */}
         <div className="flex flex-wrap items-center gap-2 rounded-xl border border-white/10 bg-slate-900/50 px-3.5 py-2.5 text-xs">
@@ -380,6 +448,69 @@ export function DoctorSearchPage() {
               Center: <strong>{detectedPlaceLabel}</strong>
             </span>
           )}
+        </div>
+
+        {/* Practo-style quick availability & time-of-day filter pills */}
+        <div className="flex flex-wrap items-center gap-4 rounded-xl border border-white/10 bg-slate-900/40 px-3.5 py-2.5 text-xs">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="inline-flex items-center gap-1 font-semibold text-slate-300">
+              <Calendar className="h-3.5 w-3.5 text-cyan-300" />
+              Availability:
+            </span>
+            {[
+              { id: "", label: "Any" },
+              { id: "today", label: "Available today" },
+              { id: "tomorrow", label: "Available tomorrow" },
+              { id: "week", label: "This week" },
+            ].map((opt) => (
+              <button
+                key={opt.label}
+                type="button"
+                onClick={() => {
+                  const val = opt.id as "" | "today" | "tomorrow" | "week";
+                  setAvailabilityWindow(val);
+                  void runSearch(1, { availabilityWindow: val });
+                }}
+                className={`rounded-full border px-2.5 py-1 font-medium transition ${
+                  availabilityWindow === opt.id
+                    ? "border-emerald-400/60 bg-emerald-500/20 text-emerald-100"
+                    : "border-white/10 bg-white/5 text-slate-300 hover:bg-white/10"
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="inline-flex items-center gap-1 font-semibold text-slate-300">
+              <Clock className="h-3.5 w-3.5 text-cyan-300" />
+              Session:
+            </span>
+            {[
+              { id: "", label: "All slots" },
+              { id: "morning", label: "Morning" },
+              { id: "afternoon", label: "Afternoon" },
+              { id: "evening", label: "Evening" },
+            ].map((opt) => (
+              <button
+                key={opt.label}
+                type="button"
+                onClick={() => {
+                  const val = opt.id as "" | "morning" | "afternoon" | "evening";
+                  setTimeOfDay(val);
+                  void runSearch(1, { timeOfDay: val });
+                }}
+                className={`rounded-full border px-2.5 py-1 font-medium transition ${
+                  timeOfDay === opt.id
+                    ? "border-cyan-400/60 bg-cyan-500/20 text-cyan-100"
+                    : "border-white/10 bg-white/5 text-slate-300 hover:bg-white/10"
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
         </div>
 
         <div className="grid gap-3 md:grid-cols-3">
@@ -620,10 +751,16 @@ export function DoctorSearchPage() {
           {viewMode === "map" && (
             <DoctorDiscoveryMap
               doctors={items}
+              externalClinics={externalClinics}
               originCoords={gpsCoords}
               radiusKm={Number(radiusKm) || 10}
               selectedDoctorId={selectedDoctorId}
-              onSelectDoctor={setSelectedDoctorId}
+              onSelectDoctor={(id) => {
+                setSelectedExternalId(null);
+                setSelectedDoctorId(id);
+              }}
+              selectedExternalId={selectedExternalId}
+              onSelectExternal={setSelectedExternalId}
               pickOriginMode={pickOriginMode}
               onPickOrigin={(lat, lng) => void handlePickOriginFromMap(lat, lng)}
             />
@@ -673,6 +810,11 @@ export function DoctorSearchPage() {
                             {doctor.specialization || "General Practice"} • {doctor.experience_years}{" "}
                             yrs experience
                           </p>
+                          {doctor.qualifications && doctor.qualifications.length > 0 && (
+                            <p className="mt-0.5 text-xs text-cyan-200/90">
+                              {doctor.qualifications.join(" · ")}
+                            </p>
+                          )}
                         </div>
                       </div>
 
@@ -684,7 +826,7 @@ export function DoctorSearchPage() {
                               : "border border-white/15 bg-white/5 text-slate-300"
                           }`}
                         >
-                          {doctor.is_verified ? "Verified Practitioner" : "Unverified"}
+                          {doctor.is_verified ? "Verified Practitioner" : "Registered on LOCDOCT"}
                         </span>
                         <p className="text-sm font-semibold text-white">
                           {doctor.min_fee === doctor.max_fee
@@ -744,18 +886,34 @@ export function DoctorSearchPage() {
                     </div>
 
                     <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-3 text-xs">
-                      <span className="text-slate-400">
-                        {doctor.next_available_slot
-                          ? `Next open slot: ${new Date(doctor.next_available_slot).toLocaleString()}`
-                          : "Appointment schedule slots will appear here once published."}
-                      </span>
                       <div className="flex flex-wrap items-center gap-3">
+                        <span
+                          className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 font-medium ${
+                            (doctor.today_slots_count ?? 0) > 0
+                              ? "border border-emerald-400/30 bg-emerald-500/15 text-emerald-200"
+                              : "border border-white/10 bg-white/5 text-slate-400"
+                          }`}
+                        >
+                          {(doctor.today_slots_count ?? 0) > 0
+                            ? `${doctor.today_slots_count} slots open today`
+                            : "No slots open today"}
+                        </span>
+                        <span className="text-slate-400">
+                          {doctor.today_next_slot
+                            ? `Today's next: ${new Date(doctor.today_next_slot).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`
+                            : doctor.next_available_slot
+                              ? `Next open: ${new Date(doctor.next_available_slot).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}`
+                              : "Appointment schedule slots will appear here once published."}
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2.5">
                         {primaryChamber &&
                           typeof primaryChamber.lat === "number" &&
                           typeof primaryChamber.lng === "number" && (
                             <button
                               type="button"
                               onClick={() => {
+                                setSelectedExternalId(null);
                                 setSelectedDoctorId(doctor.id);
                                 setViewMode("map");
                               }}
@@ -767,9 +925,15 @@ export function DoctorSearchPage() {
                           )}
                         <Link
                           to={`/doctors/${doctor.id}`}
-                          className="rounded-lg bg-cyan-400/15 px-3 py-1.5 font-semibold text-cyan-200 transition hover:bg-cyan-400/25"
+                          className="rounded-lg border border-white/15 bg-white/5 px-3 py-1.5 font-medium text-slate-200 transition hover:bg-white/10"
                         >
-                          View Profile &amp; Book &rarr;
+                          View Profile
+                        </Link>
+                        <Link
+                          to={`/doctors/${doctor.id}#book`}
+                          className="rounded-lg bg-cyan-400 px-3 py-1.5 font-semibold text-slate-950 transition hover:bg-cyan-300"
+                        >
+                          Book Appointment
                         </Link>
                       </div>
                     </div>
@@ -801,6 +965,110 @@ export function DoctorSearchPage() {
                 Next
               </button>
             </div>
+          )}
+
+          {/* Category B: External Local Clinics discovered via OpenStreetMap Overpass */}
+          {gpsCoords && (
+            <section aria-labelledby="external-osm-heading" className="space-y-3 pt-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-4">
+                <div>
+                  <h2 id="external-osm-heading" className="text-base font-semibold text-amber-200">
+                    External Local Clinics &amp; Healthcare Facilities (OpenStreetMap)
+                  </h2>
+                  <p className="text-xs text-slate-400">
+                    Community-mapped clinics nearby. These facilities are{" "}
+                    <strong className="text-amber-200">Not registered on LocDoct</strong> and cannot
+                    be booked online through LocDoct.
+                  </p>
+                </div>
+                {externalClinics.length > 0 && (
+                  <span className="rounded-full border border-amber-400/35 bg-amber-500/15 px-2.5 py-0.5 text-xs font-medium text-amber-200">
+                    {externalClinics.length} OSM listings nearby
+                  </span>
+                )}
+              </div>
+
+              {externalLoading ? (
+                <div className="grid gap-3 md:grid-cols-2">
+                  {[1, 2].map((idx) => (
+                    <div
+                      key={idx}
+                      className="h-28 animate-pulse rounded-xl border border-amber-400/20 bg-slate-900/50"
+                    />
+                  ))}
+                </div>
+              ) : externalDegraded && externalClinics.length === 0 ? (
+                <div className="rounded-xl border border-amber-400/25 bg-amber-500/10 p-4 text-xs text-amber-200">
+                  OpenStreetMap Overpass listings are temporarily unavailable right now. Registered
+                  LOCDOCT doctors above remain fully searchable and bookable.
+                </div>
+              ) : externalClinics.length === 0 ? (
+                <div className="rounded-xl border border-dashed border-white/15 p-4 text-xs text-slate-400">
+                  No additional community-mapped clinics found in OpenStreetMap within {radiusKm} km.
+                </div>
+              ) : (
+                <div className="grid gap-3 md:grid-cols-2">
+                  {externalClinics.map((ext) => (
+                    <article
+                      key={ext.osm_id}
+                      onMouseEnter={() => setSelectedExternalId(ext.osm_id)}
+                      className="glass-dark flex flex-col justify-between gap-3 rounded-xl border border-amber-400/25 bg-slate-900/60 p-4 text-xs"
+                    >
+                      <div className="space-y-1.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="rounded-full border border-amber-400/40 bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-amber-200">
+                            {ext.notice}
+                          </span>
+                          {ext.distance_km !== null && (
+                            <span className="font-medium text-amber-200">
+                              {ext.distance_km.toFixed(1)} km away
+                            </span>
+                          )}
+                        </div>
+                        <h3 className="text-sm font-semibold text-white">{ext.name}</h3>
+                        <p className="text-slate-300">
+                          {ext.category}
+                          {ext.specialty ? ` · ${ext.specialty}` : ""}
+                        </p>
+                        {ext.address && <p className="text-slate-400">{ext.address}</p>}
+                        {ext.phone && (
+                          <p className="inline-flex items-center gap-1 text-slate-300">
+                            <Phone className="h-3 w-3 text-amber-300" />
+                            {ext.phone}
+                          </p>
+                        )}
+                        {ext.opening_hours && (
+                          <p className="text-[11px] text-slate-400">Hours: {ext.opening_hours}</p>
+                        )}
+                      </div>
+
+                      <div className="flex items-center justify-between border-t border-white/10 pt-2.5">
+                        <a
+                          href={buildOsmDirectionsUrl(ext.lat, ext.lng)}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1 text-amber-200 hover:underline"
+                        >
+                          <Navigation className="h-3.5 w-3.5" />
+                          Directions
+                        </a>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedExternalId(ext.osm_id);
+                            setViewMode("map");
+                          }}
+                          className="inline-flex items-center gap-1 text-slate-300 hover:text-amber-200"
+                        >
+                          <MapPin className="h-3.5 w-3.5" />
+                          View on Map
+                        </button>
+                      </div>
+                    </article>
+                  ))}
+                </div>
+              )}
+            </section>
           )}
         </div>
       )}

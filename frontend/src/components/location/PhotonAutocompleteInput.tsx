@@ -35,6 +35,7 @@ export function PhotonAutocompleteInput({
   const [activeIndex, setActiveIndex] = useState(-1);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const skipNextFetchRef = useRef(false);
+  const requestSeqRef = useRef(0);
 
   useEffect(() => {
     const handleOutside = (event: MouseEvent) => {
@@ -52,7 +53,8 @@ export function PhotonAutocompleteInput({
       return;
     }
     const trimmed = value.trim();
-    if (trimmed.length < 3) {
+    const seq = ++requestSeqRef.current;
+    if (trimmed.length < 2) {
       setItems([]);
       setDegraded(false);
       setLoading(false);
@@ -60,22 +62,31 @@ export function PhotonAutocompleteInput({
     }
 
     const controller = new AbortController();
+    setLoading(true);
     const timer = window.setTimeout(async () => {
-      setLoading(true);
-      const response = await searchPlaces(trimmed, {
-        limit: 5,
-        lat: biasCoords?.lat,
-        lng: biasCoords?.lng,
-        signal: controller.signal,
-      });
-      if (!controller.signal.aborted) {
-        setItems(response.items);
-        setDegraded(response.degraded);
-        setActiveIndex(-1);
-        setOpen(true);
-        setLoading(false);
+      try {
+        const response = await searchPlaces(trimmed, {
+          limit: 7,
+          lat: biasCoords?.lat,
+          lng: biasCoords?.lng,
+          signal: controller.signal,
+        });
+        if (!controller.signal.aborted && seq === requestSeqRef.current) {
+          setItems(response.items);
+          setDegraded(response.degraded);
+          setActiveIndex(-1);
+          setOpen(true);
+          setLoading(false);
+        }
+      } catch {
+        if (!controller.signal.aborted && seq === requestSeqRef.current) {
+          setItems([]);
+          setDegraded(true);
+          setLoading(false);
+          setOpen(true);
+        }
       }
-    }, 350);
+    }, 300);
 
     return () => {
       window.clearTimeout(timer);
@@ -155,7 +166,7 @@ export function PhotonAutocompleteInput({
 
       {hint && <p className="mt-1 text-[11px] text-slate-400">{hint}</p>}
 
-      {open && (loading || items.length > 0 || degraded || value.trim().length >= 3) && (
+      {open && (loading || items.length > 0 || degraded || value.trim().length >= 2) && (
         <div
           id={listboxId}
           role="listbox"
@@ -172,32 +183,41 @@ export function PhotonAutocompleteInput({
             </div>
           )}
 
-          {!loading && !degraded && items.length === 0 && value.trim().length >= 3 && (
+          {!loading && !degraded && items.length === 0 && value.trim().length >= 2 && (
             <div className="px-3 py-2 text-xs text-slate-400">
-              No matching addresses found. Try adding your city or PIN code, or click on the map.
+              No matching addresses found. Try adding your city or PIN code, or enter details
+              manually.
             </div>
           )}
 
-          {items.map((item, idx) => (
-            <button
-              key={`${item.osm_place_id ?? item.label}-${idx}`}
-              type="button"
-              role="option"
-              aria-selected={idx === activeIndex}
-              onClick={() => handleChoose(item)}
-              className={`flex w-full items-start gap-2.5 rounded-lg px-3 py-2 text-left text-xs transition ${
-                idx === activeIndex
-                  ? "bg-cyan-500/20 text-cyan-100"
-                  : "text-slate-200 hover:bg-white/10"
-              }`}
-            >
-              <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-cyan-300" />
-              <div className="min-w-0 flex-1">
-                <p className="truncate font-semibold text-white">{item.label}</p>
-                <p className="truncate text-[11px] text-slate-400">{item.formatted_address}</p>
-              </div>
-            </button>
-          ))}
+          {items.map((item, idx) => {
+            const subParts = [item.locality, item.city, item.state, item.postal_code].filter(
+              Boolean,
+            );
+            return (
+              <button
+                key={`${item.osm_place_id ?? item.label}-${idx}`}
+                type="button"
+                role="option"
+                aria-selected={idx === activeIndex}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => handleChoose(item)}
+                className={`flex w-full items-start gap-2.5 rounded-lg px-3 py-2 text-left text-xs transition ${
+                  idx === activeIndex
+                    ? "bg-cyan-500/20 text-cyan-100"
+                    : "text-slate-200 hover:bg-white/10"
+                }`}
+              >
+                <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-cyan-300" />
+                <div className="min-w-0 flex-1">
+                  <p className="truncate font-semibold text-white">{item.label}</p>
+                  <p className="truncate text-[11px] text-slate-400">
+                    {subParts.length > 0 ? subParts.join(" · ") : item.formatted_address}
+                  </p>
+                </div>
+              </button>
+            );
+          })}
 
           {items.length > 0 && (
             <div className="border-t border-white/10 px-3 pt-1.5 pb-1 text-[10px] text-slate-500">

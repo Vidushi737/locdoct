@@ -5,6 +5,7 @@ from datetime import UTC, date, datetime, time
 
 from app.modules.scheduling.engine import (
     BreakWindowInput,
+    DateOverrideInput,
     LeaveWindowInput,
     MaterializedSlotInput,
     ScheduleRuleInput,
@@ -89,4 +90,52 @@ def test_slot_engine_breaks_leaves_lead_time_and_materialized_exclusions() -> No
         ("10:30", "AVAILABLE", None),
         ("11:00", "BOOKED", booked_id),
         ("11:30", "CLOSED", closed_id),
+    ]
+
+
+def test_slot_engine_date_overrides_special_hours_and_closed_date() -> None:
+    rules = [
+        ScheduleRuleInput(
+            id=uuid.uuid4(),
+            weekday=0,  # Monday recurring 09:00..11:00
+            open_time=time(9, 0),
+            close_time=time(11, 0),
+        )
+    ]
+    overrides = [
+        # Override Monday 2026-12-14 -> closed all day
+        DateOverrideInput(override_date=date(2026, 12, 14), is_available=False),
+        # Override Sunday 2026-12-20 -> special clinic hours 10:00..12:00 with 11:00..11:30 break
+        DateOverrideInput(
+            override_date=date(2026, 12, 20),
+            is_available=True,
+            open_time=time(10, 0),
+            close_time=time(12, 0),
+            slot_duration_override_minutes=30,
+            breaks=(
+                BreakWindowInput(start_time=time(11, 0), end_time=time(11, 30), label="Break"),
+            ),
+        ),
+    ]
+    now_utc = datetime(2026, 12, 14, 2, 0, tzinfo=UTC)  # 07:30 IST
+    days = generate_chamber_availability(
+        from_date=date(2026, 12, 14),
+        to_date=date(2026, 12, 20),
+        chamber_timezone="Asia/Kolkata",
+        default_duration_minutes=30,
+        schedules=rules,
+        leaves=[],
+        materialized_slots=[],
+        now_utc=now_utc,
+        booking_min_lead_minutes=15,
+        booking_max_advance_days=30,
+        date_overrides=overrides,
+    )
+    by_date = {d.day: d for d in days}
+    assert by_date[date(2026, 12, 14)].is_on_leave is True
+    assert by_date[date(2026, 12, 14)].slots == []
+    assert [s.local_start for s in by_date[date(2026, 12, 20)].slots] == [
+        "10:00",
+        "10:30",
+        "11:30",
     ]

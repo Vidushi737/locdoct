@@ -1,9 +1,10 @@
 """Business logic for doctor profiles, private file uploads, and verification."""
 
 import uuid
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import exists, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -36,6 +37,7 @@ from app.modules.doctors.models import (
 )
 from app.modules.doctors.schemas import (
     ChamberSearchOut,
+    DoctorBookingSettingsUpdate,
     DoctorPrivateProfileOut,
     DoctorProfileUpdate,
     DoctorPublicProfileOut,
@@ -50,6 +52,7 @@ from app.modules.doctors.schemas import (
 )
 from app.modules.doctors.verification import ManualOffPlatformProvider, VerificationProvider
 from app.modules.scheduling.models import AppointmentSlot, ChamberSchedule, DoctorLeave
+from app.modules.scheduling.service import compute_chamber_days_for_range
 
 
 def _utcnow() -> datetime:
@@ -149,6 +152,8 @@ async def get_doctor_private_profile(
         is_verified=doctor.verification_status == "VERIFIED",
         verified_at=doctor.verified_at,
         verification_notes=doctor.verification_notes,
+        auto_confirm_appointments=doctor.auto_confirm_appointments,
+        pending_expiry_minutes=doctor.pending_expiry_minutes,
         qualifications=qualifications,
         verification_documents=docs,
         created_at=doctor.created_at,
@@ -170,6 +175,21 @@ async def update_doctor_profile(
     doctor.registration_council = payload.registration_council
     doctor.experience_years = payload.experience_years
     doctor.bio = payload.bio
+    doctor.updated_at = _utcnow()
+    await db.commit()
+    return await get_doctor_private_profile(db, user=user, api_v1_prefix=api_v1_prefix)
+
+
+async def update_doctor_booking_settings(
+    db: AsyncSession,
+    *,
+    user: User,
+    payload: DoctorBookingSettingsUpdate,
+    api_v1_prefix: str,
+) -> DoctorPrivateProfileOut:
+    doctor = await _get_doctor_by_user_or_404(db, user)
+    doctor.auto_confirm_appointments = payload.auto_confirm_appointments
+    doctor.pending_expiry_minutes = payload.pending_expiry_minutes
     doctor.updated_at = _utcnow()
     await db.commit()
     return await get_doctor_private_profile(db, user=user, api_v1_prefix=api_v1_prefix)
@@ -418,6 +438,68 @@ async def get_doctor_public_profile(
     )
 
 
+def _slot_matches_time_of_day(hour: int, time_of_day: str | None) -> bool:
+    if time_of_day == "morning":
+        return hour < 12
+    if time_of_day == "afternoon":
+        return 12 <= hour < 17
+    if time_of_day == "evening":
+        return hour >= 17
+    return True
+
+
+async def _compute_doctor_slot_summary(
+    db: AsyncSession,
+    *,
+    chambers: list[Chamber],
+    now_utc: datetime,
+    availability_window: str | None,
+    time_of_day: str | None,
+) -> tuple[int, datetime | None, datetime | None, bool]:
+    today_count = 0
+    today_next: datetime | None = None
+    next_slot: datetime | None = None
+    matched = availability_window is None and time_of_day is None
+
+    for chamber in chambers:
+        try:
+            tz = ZoneInfo(chamber.timezone)
+        except Exception:
+            tz = ZoneInfo("UTC")
+        today_local = now_utc.astimezone(tz).date()
+        end_local = today_local + timedelta(days=6)
+        days = await compute_chamber_days_for_range(
+            db,
+            chamber=chamber,
+            from_date=today_local,
+            to_date=end_local,
+            include_unavailable=False,
+            now_utc=now_utc,
+        )
+        for day in days:
+            for slot in day.slots:
+                if slot.status != "AVAILABLE":
+                    continue
+                if next_slot is None or slot.slot_start < next_slot:
+                    next_slot = slot.slot_start
+                if day.day == today_local:
+                    today_count += 1
+                    if today_next is None or slot.slot_start < today_next:
+                        today_next = slot.slot_start
+                window_ok = True
+                if availability_window == "today":
+                    window_ok = day.day == today_local
+                elif availability_window == "tomorrow":
+                    window_ok = day.day == today_local + timedelta(days=1)
+                elif availability_window == "week":
+                    window_ok = today_local <= day.day <= end_local
+                local_hour = slot.slot_start.astimezone(tz).hour
+                if window_ok and _slot_matches_time_of_day(local_hour, time_of_day):
+                    matched = True
+
+    return today_count, today_next, next_slot, matched
+
+
 async def search_doctors(
     db: AsyncSession,
     *,
@@ -434,6 +516,8 @@ async def search_doctors(
     fee_max: Decimal | None,
     available_on: date | None,
     consultation_day: int | None = None,
+    availability_window: str | None = None,
+    time_of_day: str | None = None,
     available_only: bool = False,
     verified_only: bool,
     sort: str,
@@ -598,6 +682,12 @@ async def search_doctors(
         order_clauses = [Doctor.experience_years.desc(), min_fee_expr.asc(), Doctor.id.asc()]
 
     offset = (page - 1) * limit
+    needs_slot_filtering = (
+        availability_window is not None or time_of_day is not None or sort == "availability"
+    )
+    fetch_offset = 0 if needs_slot_filtering else offset
+    fetch_limit = 200 if needs_slot_filtering else limit
+
     doctor_agg_rows = (
         await db.execute(
             select(
@@ -611,8 +701,8 @@ async def search_doctors(
             .where(*filters)  # type: ignore[arg-type]
             .group_by(Doctor.id)
             .order_by(*order_clauses)
-            .offset(offset)
-            .limit(limit)
+            .offset(fetch_offset)
+            .limit(fetch_limit)
         )
     ).all()
 
@@ -643,11 +733,15 @@ async def search_doctors(
         )
     ).all()
 
+    chamber_models_by_doctor: dict[uuid.UUID, list[Chamber]] = {
+        doc_id: [] for doc_id in ordered_doctor_ids
+    }
     chambers_by_doctor: dict[uuid.UUID, list[ChamberSearchOut]] = {
         doc_id: [] for doc_id in ordered_doctor_ids
     }
     for c_row in chamber_rows:
         chamber = c_row[0]
+        chamber_models_by_doctor[chamber.doctor_id].append(chamber)
         has_chamber_coords = (
             chamber.latitude_deg is not None and chamber.longitude_deg is not None
         )
@@ -698,8 +792,56 @@ async def search_doctors(
             )
         )
 
-    items: list[DoctorSearchItemOut] = []
+    summaries_by_doctor: dict[uuid.UUID, tuple[int, datetime | None, datetime | None]] = {}
+    filtered_agg_rows = []
     for row in doctor_agg_rows:
+        doctor = row[0]
+        today_count, today_next, computed_next, matched = await _compute_doctor_slot_summary(
+            db,
+            chambers=chamber_models_by_doctor.get(doctor.id, []),
+            now_utc=now_utc,
+            availability_window=availability_window,
+            time_of_day=time_of_day,
+        )
+        if not matched:
+            continue
+        next_slot_val = computed_next if computed_next is not None else row[4]
+        summaries_by_doctor[doctor.id] = (today_count, today_next, next_slot_val)
+        filtered_agg_rows.append(row)
+
+    if needs_slot_filtering:
+        if sort == "availability":
+            max_dt = datetime.max.replace(tzinfo=UTC)
+            filtered_agg_rows.sort(
+                key=lambda r: (
+                    summaries_by_doctor[r[0].id][2] or max_dt,
+                    -r[0].experience_years,
+                    str(r[0].id),
+                )
+            )
+        total = len(filtered_agg_rows)
+        paged_agg_rows = filtered_agg_rows[offset : offset + limit]
+    else:
+        paged_agg_rows = filtered_agg_rows
+
+    paged_ids = [row[0].id for row in paged_agg_rows]
+    quals_by_doctor: dict[uuid.UUID, list[str]] = {doc_id: [] for doc_id in paged_ids}
+    if paged_ids:
+        qual_rows = (
+            await db.execute(
+                select(DoctorQualification)
+                .where(
+                    DoctorQualification.doctor_id.in_(paged_ids),
+                    DoctorQualification.deleted_at.is_(None),
+                )
+                .order_by(DoctorQualification.created_at.asc())
+            )
+        ).scalars().all()
+        for q_row in qual_rows:
+            quals_by_doctor[q_row.doctor_id].append(q_row.degree)
+
+    items: list[DoctorSearchItemOut] = []
+    for row in paged_agg_rows:
         doctor = row[0]
         min_fee = row[1]
         max_fee = row[2]
@@ -710,7 +852,7 @@ async def search_doctors(
             if chamber_distances
             else (round(float(row[3]) / 1000.0, 2) if has_coords else None)
         )
-        next_slot: datetime | None = row[4]
+        today_count, today_next, next_slot = summaries_by_doctor[doctor.id]
         v_status: VerificationStatus = doctor.verification_status
         items.append(
             DoctorSearchItemOut(
@@ -725,6 +867,9 @@ async def search_doctors(
                 max_fee=max_fee,
                 currency=matched_chambers[0].currency if matched_chambers else "INR",
                 distance_km=doc_dist_km,
+                qualifications=quals_by_doctor.get(doctor.id, []),
+                today_slots_count=today_count,
+                today_next_slot=today_next,
                 next_available_slot=next_slot,
                 chambers=matched_chambers,
             )
