@@ -70,8 +70,15 @@ class DoctorRegisterRequest(RegisterRequest):
     registration_number: str | None = Field(default=None, max_length=100)
     clinic_name: str | None = Field(default=None, max_length=160)
     clinic_address: str | None = Field(default=None, max_length=240)
+    clinic_formatted_address: str | None = Field(default=None, max_length=320)
+    clinic_locality: str | None = Field(default=None, max_length=120)
     clinic_city: str | None = Field(default=None, max_length=100)
+    clinic_state: str | None = Field(default=None, max_length=100)
     clinic_postal_code: str | None = Field(default=None, max_length=24)
+    clinic_country: str | None = Field(default=None, max_length=100)
+    clinic_lat: float | None = Field(default=None, ge=-90.0, le=90.0)
+    clinic_lng: float | None = Field(default=None, ge=-180.0, le=180.0)
+    clinic_osm_place_id: str | None = Field(default=None, max_length=160)
 
 
 class LoginRequest(BaseModel):

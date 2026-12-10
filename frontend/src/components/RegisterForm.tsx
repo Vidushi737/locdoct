@@ -10,6 +10,7 @@ import {
   type RegisterFormValues,
 } from "../schemas/authSchema";
 import type { AuthUser, NormalizedApiError } from "../types/api";
+import { ClinicLocationPicker, type SelectedClinicLocation } from "./location/ClinicLocationPicker";
 
 interface RegisterFormProps {
   title: string;
@@ -42,10 +43,34 @@ export function RegisterForm({
   const {
     register,
     handleSubmit,
+    setValue,
+    watch,
     formState: { errors, isSubmitting },
   } = useForm<DoctorRegisterFormValues>({
     resolver: zodResolver(includeDoctorFields ? doctorRegisterSchema : registerSchema),
   });
+
+  const clinicLat = watch("clinic_lat");
+  const clinicLng = watch("clinic_lng");
+
+  const handleClinicLocationSelect = (loc: SelectedClinicLocation) => {
+    setValue("clinic_lat", loc.lat, { shouldValidate: true });
+    setValue("clinic_lng", loc.lng, { shouldValidate: true });
+    if (loc.formatted_address) {
+      setValue("clinic_formatted_address", loc.formatted_address);
+      if (!watch("clinic_address")?.trim()) {
+        setValue("clinic_address", loc.address_line1 || loc.formatted_address, {
+          shouldValidate: true,
+        });
+      }
+    }
+    if (loc.locality) setValue("clinic_locality", loc.locality);
+    if (loc.city) setValue("clinic_city", loc.city);
+    if (loc.state) setValue("clinic_state", loc.state);
+    if (loc.postal_code) setValue("clinic_postal_code", loc.postal_code);
+    if (loc.country) setValue("clinic_country", loc.country);
+    if (loc.osm_place_id) setValue("clinic_osm_place_id", loc.osm_place_id);
+  };
 
   const onSubmit = async (values: DoctorRegisterFormValues) => {
     setServerError(null);
@@ -74,7 +99,11 @@ export function RegisterForm({
   };
 
   return (
-    <section className="glass-dark mx-auto max-w-lg rounded-3xl p-6 sm:p-8">
+    <section
+      className={`glass-dark mx-auto rounded-3xl p-6 sm:p-8 ${
+        includeDoctorFields ? "max-w-2xl" : "max-w-lg"
+      }`}
+    >
       <div className="mb-1 flex items-center justify-between gap-2">
         <span className="font-hand text-xl text-amber-200">
           {includeDoctorFields ? "independent doctor onboarding" : "patient registration"}
@@ -238,6 +267,13 @@ export function RegisterForm({
               )}
             </div>
 
+            <ClinicLocationPicker
+              lat={clinicLat}
+              lng={clinicLng}
+              label="Find your clinic on OpenStreetMap"
+              onLocationChange={handleClinicLocationSelect}
+            />
+
             <div>
               <label htmlFor="clinic_address" className="block text-xs font-medium text-slate-300">
                 Clinic address
@@ -256,6 +292,19 @@ export function RegisterForm({
 
             <div className="grid gap-4 sm:grid-cols-2">
               <div>
+                <label htmlFor="clinic_locality" className="block text-xs font-medium text-slate-300">
+                  Locality / Area (optional)
+                </label>
+                <input
+                  id="clinic_locality"
+                  type="text"
+                  placeholder="e.g. Indiranagar"
+                  {...register("clinic_locality")}
+                  className="mt-1 w-full rounded-lg border border-white/15 bg-slate-900/80 px-3 py-2 text-sm text-slate-100"
+                />
+              </div>
+
+              <div>
                 <label htmlFor="clinic_city" className="block text-xs font-medium text-slate-300">
                   City (optional)
                 </label>
@@ -264,6 +313,19 @@ export function RegisterForm({
                   type="text"
                   placeholder="e.g. Bengaluru"
                   {...register("clinic_city")}
+                  className="mt-1 w-full rounded-lg border border-white/15 bg-slate-900/80 px-3 py-2 text-sm text-slate-100"
+                />
+              </div>
+
+              <div>
+                <label htmlFor="clinic_state" className="block text-xs font-medium text-slate-300">
+                  State (optional)
+                </label>
+                <input
+                  id="clinic_state"
+                  type="text"
+                  placeholder="e.g. Karnataka"
+                  {...register("clinic_state")}
                   className="mt-1 w-full rounded-lg border border-white/15 bg-slate-900/80 px-3 py-2 text-sm text-slate-100"
                 />
               </div>
@@ -283,6 +345,19 @@ export function RegisterForm({
                   className="mt-1 w-full rounded-lg border border-white/15 bg-slate-900/80 px-3 py-2 text-sm text-slate-100"
                 />
               </div>
+            </div>
+
+            <div>
+              <label htmlFor="clinic_country" className="block text-xs font-medium text-slate-300">
+                Country (optional)
+              </label>
+              <input
+                id="clinic_country"
+                type="text"
+                placeholder="e.g. India"
+                {...register("clinic_country")}
+                className="mt-1 w-full rounded-lg border border-white/15 bg-slate-900/80 px-3 py-2 text-sm text-slate-100"
+              />
             </div>
           </div>
         )}

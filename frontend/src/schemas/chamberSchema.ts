@@ -6,6 +6,11 @@ export const chamberFormSchema = z.object({
   address_line2: z.string().max(240).optional().or(z.literal("")),
   city: z.string().trim().min(2, "City is required").max(100),
   postal_code: z.string().trim().min(2, "Postal code is required").max(24),
+  formatted_address: z.string().max(320).optional().or(z.literal("")),
+  locality: z.string().max(120).optional().or(z.literal("")),
+  state: z.string().max(100).optional().or(z.literal("")),
+  country: z.string().max(100).optional().or(z.literal("")),
+  osm_place_id: z.string().max(160).optional().or(z.literal("")),
   lat: z.coerce
     .number()
     .min(-90, "Latitude must be between -90 and 90")

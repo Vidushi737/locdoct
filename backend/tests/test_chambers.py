@@ -3,8 +3,10 @@
 import os
 import uuid
 from collections.abc import AsyncIterator
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+import httpx
 import pytest
 from httpx import ASGITransport, AsyncClient
 from redis.asyncio import Redis
@@ -13,6 +15,7 @@ from sqlalchemy.ext.asyncio import create_async_engine
 
 from app.core.config import Settings
 from app.main import create_app
+from app.modules.chambers.geocoding import PhotonGeocodingClient, haversine_km
 from app.modules.doctors.models import Doctor
 from app.modules.doctors.verification import ManualOffPlatformProvider
 
@@ -534,3 +537,225 @@ async def test_postgis_geo_search_filters_sorting_and_pagination(
         )
         assert bad_fee.status_code == 400
         assert bad_fee.json()["error"]["code"] == "INVALID_FEE_RANGE"
+
+
+async def test_zero_cost_location_photon_metadata_haversine_and_filters(
+    chambers_app: object,
+) -> None:
+    """Verify Photon caching/degradation, registration coords, Haversine radii, and filters."""
+    calls = 0
+
+    def _mock_photon_handler(request: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        if request.url.path.endswith("/api"):
+            return httpx.Response(
+                200,
+                json={
+                    "features": [
+                        {
+                            "geometry": {"coordinates": [77.6408, 12.9784]},
+                            "properties": {
+                                "osm_type": "N",
+                                "osm_id": 123456,
+                                "name": "100 Feet Road Clinic",
+                                "street": "100 Feet Road",
+                                "district": "Indiranagar",
+                                "city": "Bengaluru",
+                                "state": "Karnataka",
+                                "postcode": "560038",
+                                "country": "India",
+                            },
+                        }
+                    ]
+                },
+            )
+        if request.url.path.endswith("/reverse"):
+            return httpx.Response(
+                200,
+                json={
+                    "features": [
+                        {
+                            "geometry": {"coordinates": [77.6408, 12.9784]},
+                            "properties": {
+                                "osm_type": "W",
+                                "osm_id": 999,
+                                "district": "Indiranagar",
+                                "city": "Bengaluru",
+                                "state": "Karnataka",
+                                "postcode": "560038",
+                                "country": "India",
+                            },
+                        }
+                    ]
+                },
+            )
+        return httpx.Response(404)
+
+    mock_client = PhotonGeocodingClient(
+        base_url="https://photon.test",
+        min_interval_seconds=0.0,
+        cache_ttl_seconds=600,
+        transport=httpx.MockTransport(_mock_photon_handler),
+    )
+    chambers_app.state.photon_client = mock_client  # type: ignore[attr-defined]
+
+    # Haversine formula sanity check (~3.8-4.1 km from MG Road to Indiranagar)
+    dist = haversine_km(12.9756, 77.6066, 12.9784, 77.6408)
+    assert 3.5 <= dist <= 4.0
+
+    transport = ASGITransport(app=chambers_app)  # type: ignore[arg-type]
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        # 1. Photon forward search + caching + reverse geocode
+        s1 = await client.get("/api/v1/location/search", params={"q": "Indiranagar", "limit": 5})
+        assert s1.status_code == 200, s1.text
+        assert s1.json()["cached"] is False
+        assert s1.json()["items"][0]["locality"] == "Indiranagar"
+        assert s1.json()["items"][0]["osm_place_id"] == "N:123456"
+
+        s2 = await client.get("/api/v1/location/search", params={"q": "Indiranagar", "limit": 5})
+        assert s2.status_code == 200
+        assert s2.json()["cached"] is True
+        assert calls == 1
+
+        rev = await client.get(
+            "/api/v1/location/reverse-geocode", params={"lat": 12.9784, "lng": 77.6408}
+        )
+        assert rev.status_code == 200
+        assert rev.json()["place"]["city"] == "Bengaluru"
+
+        # 2. Register Doctor A WITH real clinic coordinates & metadata
+        reg_with_coords = await client.post(
+            "/api/v1/auth/register/doctor",
+            json={
+                "email": "doc.pinned@example.com",
+                "phone": "+919844400001",
+                "password": "Password123",
+                "full_name": "Dr. Kavya Rao",
+                "specialization": "Pediatrics",
+                "registration_number": "KMC-77889",
+                "clinic_name": "Indiranagar Kids Clinic",
+                "clinic_address": "100 Feet Road, Indiranagar",
+                "clinic_formatted_address": "100 Feet Road Clinic, Indiranagar, Bengaluru",
+                "clinic_locality": "Indiranagar",
+                "clinic_city": "Bengaluru",
+                "clinic_state": "Karnataka",
+                "clinic_postal_code": "560038",
+                "clinic_country": "India",
+                "clinic_lat": 12.9784,
+                "clinic_lng": 77.6408,
+                "clinic_osm_place_id": "N:123456",
+            },
+        )
+        assert reg_with_coords.status_code == 201, reg_with_coords.text
+        doc_a_token = reg_with_coords.json()["access_token"]
+
+        # Register Doctor B WITHOUT clinic coordinates (must be excluded from distance search)
+        reg_no_coords = await client.post(
+            "/api/v1/auth/register/doctor",
+            json={
+                "email": "doc.unpinned@example.com",
+                "phone": "+919844400002",
+                "password": "Password123",
+                "full_name": "Dr. Rohan Verma",
+                "specialization": "Pediatrics",
+                "registration_number": "KMC-77890",
+                "clinic_name": "Manual Unpinned Clinic",
+                "clinic_address": "MG Road",
+                "clinic_city": "Bengaluru",
+            },
+        )
+        assert reg_no_coords.status_code == 201, reg_no_coords.text
+
+        # Confirm persisted metadata & coordinates on Doctor A's chamber
+        doc_a_chambers = await client.get(
+            "/api/v1/chambers",
+            headers={"Authorization": f"Bearer {doc_a_token}"},
+        )
+        assert doc_a_chambers.status_code == 200
+        ch_a = doc_a_chambers.json()[0]
+        assert ch_a["locality"] == "Indiranagar"
+        assert ch_a["state"] == "Karnataka"
+        assert ch_a["country"] == "India"
+        assert ch_a["osm_place_id"] == "N:123456"
+
+        # Partial update on Doctor A's chamber never wipes existing location fields or coords
+        partial_update = await client.put(
+            f"/api/v1/chambers/{ch_a['id']}",
+            headers={"Authorization": f"Bearer {doc_a_token}"},
+            json={"consultation_fee": "800.00", "formatted_address": "  "},
+        )
+        assert partial_update.status_code == 200
+        updated_ch_a = partial_update.json()
+        assert updated_ch_a["locality"] == "Indiranagar"
+        assert updated_ch_a["formatted_address"] == "100 Feet Road Clinic, Indiranagar, Bengaluru"
+        assert pytest.approx(updated_ch_a["lat"], abs=1e-4) == 12.9784
+
+        # Add a Monday schedule + future open slot for Doctor A
+        sched_resp = await client.post(
+            f"/api/v1/chambers/{ch_a['id']}/schedules",
+            headers={"Authorization": f"Bearer {doc_a_token}"},
+            json={
+                "weekday": 0,
+                "open_time": "09:00",
+                "close_time": "12:00",
+                "is_active": True,
+                "breaks": [],
+            },
+        )
+        assert sched_resp.status_code == 201, sched_resp.text
+
+        days_until_monday = (7 - datetime.now(UTC).weekday()) % 7 or 7
+        next_monday = (datetime.now(UTC) + timedelta(days=days_until_monday)).replace(
+            hour=4, minute=0, second=0, microsecond=0
+        )
+        slot_end = next_monday + timedelta(minutes=15)
+        open_slot_resp = await client.post(
+            f"/api/v1/chambers/{ch_a['id']}/slots/open",
+            headers={"Authorization": f"Bearer {doc_a_token}"},
+            json={
+                "slot_start": next_monday.isoformat(),
+                "slot_end": slot_end.isoformat(),
+            },
+        )
+        assert open_slot_resp.status_code == 200, open_slot_resp.text
+
+        # 3. Distance radii: 2 km misses (~3.7 km away), 5 km hits ONLY A (excludes unpinned B)
+        r2 = await client.get(
+            "/api/v1/doctors/search",
+            params={"lat": 12.9756, "lng": 77.6066, "radius_km": 2},
+        )
+        assert r2.status_code == 200
+        assert r2.json()["total"] == 0
+
+        r5 = await client.get(
+            "/api/v1/doctors/search",
+            params={"lat": 12.9756, "lng": 77.6066, "radius_km": 5, "consultation_day": 0},
+        )
+        assert r5.status_code == 200
+        assert r5.json()["total"] == 1
+        assert r5.json()["items"][0]["full_name"] == "Dr. Kavya Rao"
+        assert r5.json()["items"][0]["next_available_slot"] is not None
+
+        # Non-geo city search still finds both doctors, sorted by name
+        city_all = await client.get(
+            "/api/v1/doctors/search",
+            params={"city": "Bengaluru", "sort": "name"},
+        )
+        assert city_all.status_code == 200
+        assert [i["full_name"] for i in city_all.json()["items"]] == [
+            "Dr. Kavya Rao",
+            "Dr. Rohan Verma",
+        ]
+
+        # 4. Photon failure degrades gracefully (200 with degraded=True, empty items, no 500)
+        failing_client = PhotonGeocodingClient(
+            base_url="https://photon.down",
+            min_interval_seconds=0.0,
+            transport=httpx.MockTransport(lambda _req: httpx.Response(503)),
+        )
+        chambers_app.state.photon_client = failing_client  # type: ignore[attr-defined]
+        degraded_resp = await client.get("/api/v1/location/search", params={"q": "Koramangala"})
+        assert degraded_resp.status_code == 200
+        assert degraded_resp.json()["degraded"] is True
+        assert degraded_resp.json()["items"] == []

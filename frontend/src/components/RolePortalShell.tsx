@@ -1,6 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
 import {
-  HeartPulse,
   LogOut,
   Menu,
   PanelLeftClose,
@@ -13,6 +12,7 @@ import { APP_CONFIG } from "../app/config";
 import { useAuth } from "../context/AuthContext";
 import AnimatedContent from "./AnimatedContent";
 import { AuthenticatedHeaderControls } from "./AuthenticatedHeaderControls";
+import { DoctorLogo } from "./DoctorLogo";
 import { ScrollToTop } from "./ScrollToTop";
 
 export interface PortalNavItem {
@@ -86,15 +86,7 @@ export function RolePortalShell({
               to={homePath}
               className="flex items-center gap-2.5 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
             >
-              <span
-                className={`flex h-9 w-9 items-center justify-center rounded-xl text-slate-950 shadow-md ${
-                  isCyan
-                    ? "bg-gradient-to-br from-teal-400 to-cyan-400 shadow-cyan-500/20"
-                    : "bg-gradient-to-br from-indigo-400 to-violet-500 shadow-indigo-500/20"
-                }`}
-              >
-                <HeartPulse className="h-5 w-5" />
-              </span>
+              <DoctorLogo size="sm" accent={isCyan ? "teal" : "violet"} />
               <span className="text-base font-extrabold tracking-tight text-white">
                 {APP_CONFIG.appName}
               </span>

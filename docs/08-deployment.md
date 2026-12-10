@@ -106,6 +106,7 @@ This is the current production setup. It costs $0/month within the providers' fr
 | Neon Postgres | 1 GB storage, 100 CU-hours/project/month, 5 GB egress | Scale-to-zero after 5 minutes; 6-hour restore window; no expiry, but compute stops until next month if CU-hours run out. |
 | Neon Object Storage | 5 GB/project | Shares the project's 5 GB/month egress; no CDN; bucket branch-scoped. |
 | Vercel Hobby | Static hosting + rewrites | Non-commercial use only. |
+| Leaflet + OpenStreetMap + Photon | Interactive maps & geocoding | `$0` recurring API cost. Public Photon endpoints have community fair-use rate limits; never use public Nominatim for autocomplete; swap via `PHOTON_BASE_URL` / `VITE_MAP_TILE_URL` to self-host at scale. |
 
 - Data in Neon Postgres and Neon Object Storage persists across Render restarts. The Render filesystem does not; that is why uploads use S3.
 - The first request after Render sleeps can take 30–90 seconds. Through the Vercel proxy it may return a gateway timeout before Render wakes; retry or hit the Render URL directly once.
@@ -266,5 +267,6 @@ When the project outgrows free:
 - **Render Starter** web service removes sleeping and gives 0.5 CPU / 512 MB; a **Starter worker** runs ARQ jobs. Add a persistent disk only if you move uploads back to local storage.
 - **Neon Launch** adds always-on compute, more storage/egress, 7-day restore history, and no hard 1 GB cap. It is usage-priced with no monthly minimum.
 - **Vercel Pro** is required for commercial use.
+- **Self-hosted Photon & OSM Tiles:** Deploy Photon (OSM extract + OpenSearch Docker container) and/or an OpenStreetMap tile server and set `PHOTON_BASE_URL`, `VITE_PHOTON_URL`, and `VITE_MAP_TILE_URL` in Render/Vercel environment settings. No code changes or paid API keys are needed.
 
 The application code does not change for these upgrades; only the Render plan, Neon plan, and environment variables change.

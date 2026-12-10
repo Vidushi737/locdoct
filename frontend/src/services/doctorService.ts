@@ -96,11 +96,17 @@ export async function searchDoctors(params: DoctorSearchParams): Promise<Paginat
   }
   if (params.radius_km !== undefined) cleanParams.radius_km = params.radius_km;
   if (params.q && params.q.trim()) cleanParams.q = params.q.trim();
+  if (params.city && params.city.trim()) cleanParams.city = params.city.trim();
+  if (params.pincode && params.pincode.trim()) cleanParams.pincode = params.pincode.trim();
+  if (params.area && params.area.trim()) cleanParams.area = params.area.trim();
   if (params.specialization && params.specialization.trim()) {
     cleanParams.specialization = params.specialization.trim();
   }
   if (params.fee_min !== undefined) cleanParams.fee_min = params.fee_min;
   if (params.fee_max !== undefined) cleanParams.fee_max = params.fee_max;
+  if (params.available_on) cleanParams.available_on = params.available_on;
+  if (params.consultation_day !== undefined) cleanParams.consultation_day = params.consultation_day;
+  if (params.available_only !== undefined) cleanParams.available_only = params.available_only;
   if (params.verified_only !== undefined) cleanParams.verified_only = params.verified_only;
   if (params.sort) cleanParams.sort = params.sort;
   if (params.page !== undefined) cleanParams.page = params.page;

@@ -230,8 +230,12 @@ async def search_public_doctors(
     fee_min: Annotated[Decimal | None, Query(ge=Decimal("0"))] = None,
     fee_max: Annotated[Decimal | None, Query(ge=Decimal("0"))] = None,
     available_on: Annotated[date | None, Query()] = None,
+    consultation_day: Annotated[int | None, Query(ge=0, le=6)] = None,
+    available_only: Annotated[bool, Query()] = False,
     verified_only: Annotated[bool, Query()] = False,
-    sort: Annotated[Literal["distance", "fee", "experience"], Query()] = "distance",
+    sort: Annotated[
+        Literal["distance", "availability", "name", "fee", "experience"], Query()
+    ] = "distance",
     page: Annotated[int, Query(ge=1)] = 1,
     limit: Annotated[int, Query(ge=1, le=50)] = 20,
     db: AsyncSession = Depends(get_db),
@@ -251,6 +255,8 @@ async def search_public_doctors(
         fee_min=fee_min,
         fee_max=fee_max,
         available_on=available_on,
+        consultation_day=consultation_day,
+        available_only=available_only,
         verified_only=verified_only,
         sort=sort,
         page=page,

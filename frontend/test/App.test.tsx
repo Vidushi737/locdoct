@@ -44,6 +44,7 @@ describe("LOCDOCT Phase 1 Frontend Foundation", () => {
     );
     expect(screen.queryByRole("navigation", { name: "Public navigation" })).not.toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "LOCDOCT" })).toBeInTheDocument();
+    expect(screen.getAllByRole("img", { name: "LOCDOCT Doctor Logo" }).length).toBeGreaterThan(0);
     expect(screen.getByRole("link", { name: /create account/i })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /know more/i })).toBeInTheDocument();
     expect(screen.getByTestId("hero-particles").querySelector("canvas.particles-canvas")).not.toBeNull();

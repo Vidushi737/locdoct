@@ -11,8 +11,8 @@
 
 ## Architecture Overview
 
-- **Backend:** FastAPI (Python 3.12+), SQLAlchemy 2.0 (async), Alembic, PostgreSQL 16 + PostGIS, Redis, ARQ worker.
-- **Frontend:** React, TypeScript, Vite, Tailwind CSS, React Router, TanStack Query, Axios, React Hook Form, Zod.
+- **Backend:** FastAPI (Python 3.12+), SQLAlchemy 2.0 (async), Alembic, PostgreSQL 16 + PostGIS (Haversine + spatial GiST), Redis, ARQ worker, Photon geocoding client (cached + throttled).
+- **Frontend:** React, TypeScript, Vite, Tailwind CSS, Leaflet + OpenStreetMap tiles, Photon address autocomplete, React Router, TanStack Query, Axios, React Hook Form, Zod.
 - **Infrastructure:** Docker Compose (`db`, `redis`, `backend`, `worker`, `frontend`).
 
 ## Quick Start
@@ -62,6 +62,15 @@ The full zero-cost runbook is in [docs/08-deployment.md](docs/08-deployment.md#6
 4. Push a change to `main`; Render redeploys automatically.
 
 The free plan sleeps after 15 minutes idle, so the first request may take up to a minute. The database and uploaded files persist on Neon.
+
+## Zero-Cost Location Stack
+
+LOCDOCT uses 100% open-source, zero-cost location services with no paid mapping/places APIs:
+
+- **Maps & Attribution:** Leaflet (`leaflet`) rendering configurable OpenStreetMap tiles (`VITE_MAP_TILE_URL`).
+- **Autocomplete & Reverse Geocoding:** Photon (`PHOTON_BASE_URL`, defaulting to `https://photon.komoot.io`) proxied, cached, and throttled server-side via `/api/v1/location/search` and `/api/v1/location/reverse-geocode` (never hitting public Nominatim for autocomplete).
+- **Distance Search:** PostgreSQL + PostGIS spatial index + exact Haversine distance (`haversine_km`) across `2`, `5`, `10`, `25`, and `50 km` filters.
+- **Scale & Self-Hosting:** Both Photon (Docker OpenSearch + OSM extract) and OSM tile servers can be self-hosted later by setting `PHOTON_BASE_URL`, `VITE_PHOTON_URL`, and `VITE_MAP_TILE_URL` without changing application code.
 
 ## Documentation
 

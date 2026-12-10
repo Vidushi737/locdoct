@@ -173,23 +173,64 @@ async def _create_role_profile(
             clinic_name = doctor_details.clinic_name.strip()
             clinic_addr = doctor_details.clinic_address.strip()
             if clinic_name and clinic_addr:
+                if doctor_details.clinic_lat is not None and doctor_details.clinic_lng is not None:
+                    has_coords = True
+                    lat_val = float(doctor_details.clinic_lat)
+                    lng_val = float(doctor_details.clinic_lng)
+                else:
+                    has_coords = False
+                    lat_val = 0.0
+                    lng_val = 0.0
+                city_val = (
+                    doctor_details.clinic_city.strip()
+                    if doctor_details.clinic_city and doctor_details.clinic_city.strip()
+                    else "Not specified"
+                )
+                postal_val = (
+                    doctor_details.clinic_postal_code.strip()
+                    if doctor_details.clinic_postal_code
+                    and doctor_details.clinic_postal_code.strip()
+                    else "000000"
+                )
                 db.add(
                     Chamber(
                         doctor_id=doctor.id,
                         name=clinic_name,
                         address_line1=clinic_addr,
-                        city=(
-                            doctor_details.clinic_city.strip()
-                            if doctor_details.clinic_city and doctor_details.clinic_city.strip()
-                            else "Bengaluru"
+                        formatted_address=(
+                            doctor_details.clinic_formatted_address.strip()
+                            if doctor_details.clinic_formatted_address
+                            and doctor_details.clinic_formatted_address.strip()
+                            else None
                         ),
-                        postal_code=(
-                            doctor_details.clinic_postal_code.strip()
-                            if doctor_details.clinic_postal_code
-                            and doctor_details.clinic_postal_code.strip()
-                            else "000000"
+                        locality=(
+                            doctor_details.clinic_locality.strip()
+                            if doctor_details.clinic_locality
+                            and doctor_details.clinic_locality.strip()
+                            else None
                         ),
-                        location=point_geog(12.9716, 77.5946),
+                        city=city_val,
+                        state=(
+                            doctor_details.clinic_state.strip()
+                            if doctor_details.clinic_state and doctor_details.clinic_state.strip()
+                            else None
+                        ),
+                        postal_code=postal_val,
+                        country=(
+                            doctor_details.clinic_country.strip()
+                            if doctor_details.clinic_country
+                            and doctor_details.clinic_country.strip()
+                            else None
+                        ),
+                        osm_place_id=(
+                            doctor_details.clinic_osm_place_id.strip()
+                            if doctor_details.clinic_osm_place_id
+                            and doctor_details.clinic_osm_place_id.strip()
+                            else None
+                        ),
+                        latitude_deg=Decimal(f"{lat_val:.6f}") if has_coords else None,
+                        longitude_deg=Decimal(f"{lng_val:.6f}") if has_coords else None,
+                        location=point_geog(lat_val, lng_val),
                         phone=user.phone,
                         consultation_fee=Decimal("500.00"),
                         currency="INR",

@@ -18,6 +18,7 @@ import {
 import { Link, Navigate } from "react-router-dom";
 import { APP_CONFIG } from "../../app/config";
 import AnimatedContent from "../../components/AnimatedContent";
+import { DoctorLogo } from "../../components/DoctorLogo";
 import { DoctorMascot } from "../../components/DoctorMascot";
 import { DoctorPulseAnimation } from "../../components/DoctorPulseAnimation";
 import {
@@ -161,6 +162,38 @@ export function HomePage() {
             alphaParticles
             opacity={0.7}
           />
+        </div>
+
+        <div className="relative z-10 mb-6 flex w-full max-w-6xl items-center justify-between gap-4">
+          <Link
+            to="/"
+            className="glass-dark inline-flex items-center gap-3 rounded-2xl border border-white/15 px-3.5 py-2 transition hover:border-cyan-400/40"
+          >
+            <DoctorLogo size="md" />
+            <div>
+              <span className="block font-display text-sm font-extrabold tracking-tight text-white sm:text-base">
+                {APP_CONFIG.appName}
+              </span>
+              <span className="block text-[10px] font-semibold uppercase tracking-[0.16em] text-cyan-200/80">
+                Local care, honestly
+              </span>
+            </div>
+          </Link>
+
+          <div className="hidden items-center gap-2 sm:flex">
+            <Link
+              to="/doctors"
+              className="rounded-full border border-white/15 bg-white/5 px-4 py-2 text-xs font-semibold text-slate-200 transition hover:bg-white/10"
+            >
+              Find Doctors
+            </Link>
+            <Link
+              to="/login"
+              className="rounded-full border border-cyan-300/35 bg-cyan-400/15 px-4 py-2 text-xs font-semibold text-cyan-100 transition hover:bg-cyan-400/25"
+            >
+              Sign in
+            </Link>
+          </div>
         </div>
 
         <div className="relative z-10 flex w-full max-w-6xl flex-col items-center">
@@ -594,8 +627,8 @@ export function HomePage() {
       <footer className="border-t border-white/10 bg-[#04060b]/90 px-5 py-10 sm:px-8">
         <div className="mx-auto grid max-w-6xl gap-8 sm:grid-cols-2 lg:grid-cols-4">
           <div className="space-y-2">
-            <div className="flex items-center gap-2">
-              <HeartPulse className="h-5 w-5 text-teal-300" />
+            <div className="flex items-center gap-2.5">
+              <DoctorLogo size="sm" />
               <span className="font-display text-base font-extrabold text-white">
                 {APP_CONFIG.appName}
               </span>

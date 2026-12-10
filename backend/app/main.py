@@ -21,6 +21,7 @@ from app.core.logging import (
 from app.db.session import check_database_health, create_engine_and_sessionmaker
 from app.modules.appointments.router import router as appointments_router
 from app.modules.auth.router import router as auth_router
+from app.modules.chambers.router import location_router
 from app.modules.chambers.router import router as chambers_router
 from app.modules.consultations.router import router as consultations_router
 from app.modules.doctors.router import router as doctors_router
@@ -175,6 +176,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(patients_router, prefix=resolved_settings.api_v1_prefix)
     application.include_router(doctors_router, prefix=resolved_settings.api_v1_prefix)
     application.include_router(chambers_router, prefix=resolved_settings.api_v1_prefix)
+    application.include_router(location_router, prefix=resolved_settings.api_v1_prefix)
     application.include_router(scheduling_router, prefix=resolved_settings.api_v1_prefix)
     application.include_router(appointments_router, prefix=resolved_settings.api_v1_prefix)
     application.include_router(consultations_router, prefix=resolved_settings.api_v1_prefix)

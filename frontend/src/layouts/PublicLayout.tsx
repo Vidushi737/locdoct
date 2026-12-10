@@ -4,7 +4,6 @@ import {
   ArrowRight,
   CalendarDays,
   ChevronDown,
-  HeartPulse,
   House,
   LayoutDashboard,
   LogIn,
@@ -21,6 +20,7 @@ import {
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { APP_CONFIG } from "../app/config";
 import AnimatedContent from "../components/AnimatedContent";
+import { DoctorLogo } from "../components/DoctorLogo";
 import { ScrollToTop } from "../components/ScrollToTop";
 import { useAuth } from "../context/AuthContext";
 
@@ -52,16 +52,10 @@ function Brand({ dark = false }: { dark?: boolean }) {
       to="/"
       className="group flex items-center gap-2.5 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-500 focus-visible:ring-offset-2"
     >
-      <span
-        className={`relative flex h-10 w-10 items-center justify-center rounded-2xl shadow-lg transition-transform duration-300 group-hover:-rotate-3 group-hover:scale-105 ${
-          dark
-            ? "bg-gradient-to-br from-teal-300 to-cyan-400 text-slate-950 shadow-cyan-500/25"
-            : "bg-gradient-to-br from-teal-500 to-emerald-600 text-white shadow-teal-600/25"
-        }`}
-      >
-        <HeartPulse className="h-5 w-5" />
+      <span className="relative flex h-10 w-10 items-center justify-center transition-transform duration-300 group-hover:-rotate-3 group-hover:scale-105">
+        <DoctorLogo size="md" className="shadow-lg shadow-cyan-500/25 rounded-2xl" />
         <span
-          className={`absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full border-2 bg-emerald-400 ${
+          className={`absolute -bottom-0.5 -left-0.5 h-2.5 w-2.5 rounded-full border-2 bg-emerald-400 ${
             dark ? "border-[#05070d]" : "border-white"
           }`}
         />
@@ -548,7 +542,7 @@ export function PublicLayout() {
               and their patients.
             </p>
             <p className="inline-flex items-center gap-1.5">
-              <HeartPulse className="h-3.5 w-3.5 text-teal-300" />
+              <DoctorLogo size="sm" className="!h-4 !w-4 rounded" />
               Care you can trust.
             </p>
           </div>

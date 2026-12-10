@@ -2,6 +2,7 @@
 
 import uuid
 from datetime import UTC, datetime
+from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import Select, select
@@ -40,7 +41,18 @@ def _chamber_with_coords_query() -> Select[Any]:
     )
 
 
+def _resolved_lat_lng(
+    chamber: Chamber, lat: float, lng: float
+) -> tuple[float | None, float | None]:
+    if chamber.latitude_deg is not None and chamber.longitude_deg is not None:
+        return float(chamber.latitude_deg), float(chamber.longitude_deg)
+    if lat or lng:
+        return float(lat), float(lng)
+    return None, None
+
+
 def _to_chamber_out(chamber: Chamber, lat: float, lng: float) -> ChamberOut:
+    resolved_lat, resolved_lng = _resolved_lat_lng(chamber, lat, lng)
     return ChamberOut(
         id=chamber.id,
         doctor_id=chamber.doctor_id,
@@ -49,8 +61,13 @@ def _to_chamber_out(chamber: Chamber, lat: float, lng: float) -> ChamberOut:
         address_line2=chamber.address_line2,
         city=chamber.city,
         postal_code=chamber.postal_code,
-        lat=lat,
-        lng=lng,
+        formatted_address=chamber.formatted_address,
+        locality=chamber.locality,
+        state=chamber.state,
+        country=chamber.country,
+        osm_place_id=chamber.osm_place_id,
+        lat=resolved_lat,
+        lng=resolved_lng,
         phone=chamber.phone,
         consultation_fee=chamber.consultation_fee,
         currency=chamber.currency,
@@ -64,6 +81,7 @@ def _to_chamber_out(chamber: Chamber, lat: float, lng: float) -> ChamberOut:
 
 
 def _to_chamber_public_out(chamber: Chamber, lat: float, lng: float) -> ChamberPublicOut:
+    resolved_lat, resolved_lng = _resolved_lat_lng(chamber, lat, lng)
     return ChamberPublicOut(
         id=chamber.id,
         name=chamber.name,
@@ -71,8 +89,13 @@ def _to_chamber_public_out(chamber: Chamber, lat: float, lng: float) -> ChamberP
         address_line2=chamber.address_line2,
         city=chamber.city,
         postal_code=chamber.postal_code,
-        lat=lat,
-        lng=lng,
+        formatted_address=chamber.formatted_address,
+        locality=chamber.locality,
+        state=chamber.state,
+        country=chamber.country,
+        osm_place_id=chamber.osm_place_id,
+        lat=resolved_lat,
+        lng=resolved_lng,
         phone=chamber.phone,
         consultation_fee=chamber.consultation_fee,
         currency=chamber.currency,
@@ -138,6 +161,13 @@ async def create_chamber(
         address_line2=_strip_optional(payload.address_line2),
         city=payload.city.strip(),
         postal_code=payload.postal_code.strip(),
+        formatted_address=_strip_optional(payload.formatted_address),
+        locality=_strip_optional(payload.locality),
+        state=_strip_optional(payload.state),
+        country=_strip_optional(payload.country),
+        osm_place_id=_strip_optional(payload.osm_place_id),
+        latitude_deg=Decimal(f"{lat:.6f}"),
+        longitude_deg=Decimal(f"{lng:.6f}"),
         location=point_geog(lat, lng),
         phone=payload.phone.strip(),
         consultation_fee=payload.consultation_fee,
@@ -200,6 +230,16 @@ async def update_my_chamber(
         chamber.city = payload.city.strip()
     if payload.postal_code is not None:
         chamber.postal_code = payload.postal_code.strip()
+    if payload.formatted_address is not None and payload.formatted_address.strip():
+        chamber.formatted_address = payload.formatted_address.strip()
+    if payload.locality is not None and payload.locality.strip():
+        chamber.locality = payload.locality.strip()
+    if payload.state is not None and payload.state.strip():
+        chamber.state = payload.state.strip()
+    if payload.country is not None and payload.country.strip():
+        chamber.country = payload.country.strip()
+    if payload.osm_place_id is not None and payload.osm_place_id.strip():
+        chamber.osm_place_id = payload.osm_place_id.strip()
     if payload.phone is not None:
         chamber.phone = payload.phone.strip()
     if payload.consultation_fee is not None:
@@ -223,6 +263,8 @@ async def update_my_chamber(
             lat=payload.lat,
             lng=payload.lng,
         )
+        chamber.latitude_deg = Decimal(f"{lat:.6f}")
+        chamber.longitude_deg = Decimal(f"{lng:.6f}")
         chamber.location = point_geog(lat, lng)
 
     chamber.updated_at = _utcnow()

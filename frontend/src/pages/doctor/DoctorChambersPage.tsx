@@ -1,6 +1,10 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
+import {
+  ClinicLocationPicker,
+  type SelectedClinicLocation,
+} from "../../components/location/ClinicLocationPicker";
 import { MapPinWrapper } from "../../components/MapPinWrapper";
 import { chamberFormSchema, type ChamberFormValues } from "../../schemas/chamberSchema";
 import {
@@ -17,6 +21,11 @@ const EMPTY_CHAMBER_DEFAULTS: ChamberFormValues = {
   address_line2: "",
   city: "",
   postal_code: "",
+  formatted_address: "",
+  locality: "",
+  state: "",
+  country: "",
+  osm_place_id: "",
   lat: 12.9716,
   lng: 77.5946,
   phone: "",
@@ -70,8 +79,13 @@ export function DoctorChambersPage() {
       address_line2: chamber.address_line2 ?? "",
       city: chamber.city,
       postal_code: chamber.postal_code,
-      lat: chamber.lat,
-      lng: chamber.lng,
+      formatted_address: chamber.formatted_address ?? "",
+      locality: chamber.locality ?? "",
+      state: chamber.state ?? "",
+      country: chamber.country ?? "",
+      osm_place_id: chamber.osm_place_id ?? "",
+      lat: chamber.lat ?? 12.9716,
+      lng: chamber.lng ?? 77.5946,
       phone: chamber.phone,
       consultation_fee: Number(chamber.consultation_fee),
       currency: chamber.currency,
@@ -80,6 +94,19 @@ export function DoctorChambersPage() {
       notes: chamber.notes ?? "",
       is_active: chamber.is_active,
     });
+  };
+
+  const handlePickerSelect = (loc: SelectedClinicLocation) => {
+    form.setValue("lat", loc.lat, { shouldValidate: true });
+    form.setValue("lng", loc.lng, { shouldValidate: true });
+    if (loc.formatted_address) form.setValue("formatted_address", loc.formatted_address);
+    if (loc.address_line1) form.setValue("address_line1", loc.address_line1, { shouldValidate: true });
+    if (loc.locality) form.setValue("locality", loc.locality);
+    if (loc.city) form.setValue("city", loc.city, { shouldValidate: true });
+    if (loc.state) form.setValue("state", loc.state);
+    if (loc.postal_code) form.setValue("postal_code", loc.postal_code, { shouldValidate: true });
+    if (loc.country) form.setValue("country", loc.country);
+    if (loc.osm_place_id) form.setValue("osm_place_id", loc.osm_place_id);
   };
 
   const handleCancelEdit = () => {
@@ -249,7 +276,38 @@ export function DoctorChambersPage() {
               </div>
             </div>
 
+            <ClinicLocationPicker
+              lat={Number(watchedLat)}
+              lng={Number(watchedLng)}
+              label="Search Clinic Address (OpenStreetMap / Photon)"
+              onLocationChange={handlePickerSelect}
+            />
+
             <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label htmlFor="chamber-locality" className="block text-sm font-medium text-slate-700">
+                  Locality / Area
+                </label>
+                <input
+                  id="chamber-locality"
+                  type="text"
+                  {...form.register("locality")}
+                  className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+                  placeholder="Indiranagar"
+                />
+              </div>
+              <div>
+                <label htmlFor="chamber-state" className="block text-sm font-medium text-slate-700">
+                  State
+                </label>
+                <input
+                  id="chamber-state"
+                  type="text"
+                  {...form.register("state")}
+                  className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+                  placeholder="Karnataka"
+                />
+              </div>
               <div>
                 <label htmlFor="chamber-lat" className="block text-sm font-medium text-slate-700">
                   Latitude
@@ -281,17 +339,6 @@ export function DoctorChambersPage() {
                 )}
               </div>
             </div>
-
-            <MapPinWrapper
-              lat={Number(watchedLat)}
-              lng={Number(watchedLng)}
-              label={form.watch("name") || "Chamber"}
-              editable
-              onSelectCoordinates={(nextLat, nextLng) => {
-                form.setValue("lat", nextLat, { shouldValidate: true });
-                form.setValue("lng", nextLng, { shouldValidate: true });
-              }}
-            />
 
             <div className="grid grid-cols-2 gap-3">
               <div>
@@ -455,7 +502,15 @@ export function DoctorChambersPage() {
 
                   {chamber.notes && <p className="text-xs text-slate-600">{chamber.notes}</p>}
 
-                  <MapPinWrapper lat={chamber.lat} lng={chamber.lng} label={chamber.name} />
+                  <MapPinWrapper
+                    lat={chamber.lat}
+                    lng={chamber.lng}
+                    label={chamber.name}
+                    address={
+                      chamber.formatted_address ??
+                      `${chamber.address_line1}, ${chamber.city} ${chamber.postal_code}`
+                    }
+                  />
 
                   <div className="flex items-center gap-3 pt-1">
                     <button

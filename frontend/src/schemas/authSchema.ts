@@ -38,8 +38,15 @@ export const doctorRegisterSchema = z
     registration_number: z.string().trim().min(2, "Enter your medical registration number").max(100),
     clinic_name: z.string().trim().min(2, "Enter your clinic or chamber name").max(160),
     clinic_address: z.string().trim().min(4, "Enter your clinic address").max(240),
+    clinic_formatted_address: z.string().trim().max(320).optional(),
+    clinic_locality: z.string().trim().max(120).optional(),
     clinic_city: z.string().trim().max(100).optional(),
+    clinic_state: z.string().trim().max(100).optional(),
     clinic_postal_code: z.string().trim().max(24).optional(),
+    clinic_country: z.string().trim().max(100).optional(),
+    clinic_lat: z.number().min(-90).max(90).optional(),
+    clinic_lng: z.number().min(-180).max(180).optional(),
+    clinic_osm_place_id: z.string().trim().max(160).optional(),
   })
   .refine((data) => data.password === data.confirm_password, {
     message: "Passwords do not match",

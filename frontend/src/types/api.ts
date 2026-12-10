@@ -133,8 +133,13 @@ export interface ChamberPublic {
   address_line2: string | null;
   city: string;
   postal_code: string;
-  lat: number;
-  lng: number;
+  formatted_address?: string | null;
+  locality?: string | null;
+  state?: string | null;
+  country?: string | null;
+  osm_place_id?: string | null;
+  lat: number | null;
+  lng: number | null;
   phone: string;
   consultation_fee: string;
   currency: string;
@@ -180,7 +185,7 @@ export interface DoctorSearchItem {
   max_fee: string;
   currency: string;
   distance_km: number | null;
-  next_available_slot: null;
+  next_available_slot: string | null;
   chambers: ChamberSearchItem[];
 }
 
@@ -202,10 +207,46 @@ export interface DoctorSearchParams {
   specialization?: string;
   fee_min?: number;
   fee_max?: number;
+  available_on?: string;
+  consultation_day?: number;
+  available_only?: boolean;
   verified_only?: boolean;
-  sort?: "distance" | "fee" | "experience";
+  sort?: "distance" | "availability" | "name" | "fee" | "experience";
   page?: number;
   limit?: number;
+}
+
+export interface LocationSuggestion {
+  osm_place_id: string | null;
+  label: string;
+  formatted_address: string;
+  name: string | null;
+  street: string | null;
+  locality: string | null;
+  city: string | null;
+  state: string | null;
+  postal_code: string | null;
+  country: string | null;
+  lat: number;
+  lng: number;
+}
+
+export interface LocationSearchResponse {
+  items: LocationSuggestion[];
+  source: string;
+  cached: boolean;
+  degraded: boolean;
+  attribution: string;
+}
+
+export interface ReverseGeocodeResponse {
+  place: LocationSuggestion | null;
+  lat: number;
+  lng: number;
+  source: string;
+  cached: boolean;
+  degraded: boolean;
+  attribution: string;
 }
 
 export interface VerificationStatusResponse {

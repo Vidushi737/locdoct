@@ -5,7 +5,7 @@ from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import exists, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
@@ -26,6 +26,7 @@ from app.db.types import (
     st_dwithin_meters,
 )
 from app.modules.auth.models import User
+from app.modules.chambers.geocoding import haversine_km
 from app.modules.chambers.models import Chamber
 from app.modules.chambers.service import list_public_chambers_by_doctor_ids
 from app.modules.doctors.models import (
@@ -48,6 +49,7 @@ from app.modules.doctors.schemas import (
     VerificationStatusOut,
 )
 from app.modules.doctors.verification import ManualOffPlatformProvider, VerificationProvider
+from app.modules.scheduling.models import AppointmentSlot, ChamberSchedule, DoctorLeave
 
 
 def _utcnow() -> datetime:
@@ -431,6 +433,8 @@ async def search_doctors(
     fee_min: Decimal | None,
     fee_max: Decimal | None,
     available_on: date | None,
+    consultation_day: int | None = None,
+    available_only: bool = False,
     verified_only: bool,
     sort: str,
     page: int,
@@ -446,9 +450,6 @@ async def search_doctors(
             code="INVALID_FEE_RANGE",
             message="fee_min cannot exceed fee_max.",
         )
-
-    # Reserved for Phase 5 availability schedule filtering; slots remain null until then.
-    _ = available_on
 
     filters: list[object] = [
         Doctor.deleted_at.is_(None),
@@ -467,6 +468,7 @@ async def search_doctors(
         area_pattern = f"%{area.strip()}%"
         filters.append(
             or_(
+                Chamber.locality.ilike(area_pattern),
                 Chamber.address_line1.ilike(area_pattern),
                 Chamber.address_line2.ilike(area_pattern),
                 Chamber.name.ilike(area_pattern),
@@ -479,7 +481,10 @@ async def search_doctors(
                 Doctor.full_name.ilike(pattern),
                 Doctor.specialization.ilike(pattern),
                 Chamber.name.ilike(pattern),
+                Chamber.locality.ilike(pattern),
                 Chamber.city.ilike(pattern),
+                Chamber.state.ilike(pattern),
+                Chamber.formatted_address.ilike(pattern),
                 Chamber.address_line1.ilike(pattern),
                 Chamber.address_line2.ilike(pattern),
                 Chamber.postal_code.ilike(pattern),
@@ -490,9 +495,47 @@ async def search_doctors(
     if fee_max is not None:
         filters.append(Chamber.consultation_fee <= fee_max)
 
+    target_day = available_on.weekday() if available_on is not None else consultation_day
+    if target_day is not None:
+        filters.append(
+            exists(
+                select(ChamberSchedule.id).where(
+                    ChamberSchedule.chamber_id == Chamber.id,
+                    ChamberSchedule.weekday == target_day,
+                    ChamberSchedule.is_active.is_(True),
+                    ChamberSchedule.deleted_at.is_(None),
+                )
+            )
+        )
+    elif available_only:
+        filters.append(
+            exists(
+                select(ChamberSchedule.id).where(
+                    ChamberSchedule.chamber_id == Chamber.id,
+                    ChamberSchedule.is_active.is_(True),
+                    ChamberSchedule.deleted_at.is_(None),
+                )
+            )
+        )
+
+    if available_on is not None:
+        filters.append(
+            ~exists(
+                select(DoctorLeave.id).where(
+                    DoctorLeave.doctor_id == Doctor.id,
+                    DoctorLeave.deleted_at.is_(None),
+                    DoctorLeave.start_date <= available_on,
+                    DoctorLeave.end_date >= available_on,
+                    or_(DoctorLeave.chamber_id.is_(None), DoctorLeave.chamber_id == Chamber.id),
+                )
+            )
+        )
+
     has_coords = lat is not None and lng is not None
     if has_coords:
         assert lat is not None and lng is not None
+        filters.append(Chamber.latitude_deg.is_not(None))
+        filters.append(Chamber.longitude_deg.is_not(None))
         filters.append(st_dwithin_meters(Chamber.location, lat, lng, radius_km * 1000.0))
 
     min_fee_expr = func.min(Chamber.consultation_fee).label("min_fee")
@@ -520,11 +563,35 @@ async def search_doctors(
     else:
         min_dist_expr = func.min(Doctor.experience_years).label("min_dist_m")
 
+    now_utc = _utcnow()
+    next_slot_subq = (
+        select(func.min(func.lower(AppointmentSlot.slot_range)))
+        .select_from(AppointmentSlot)
+        .join(Chamber, Chamber.id == AppointmentSlot.chamber_id)
+        .where(
+            Chamber.doctor_id == Doctor.id,
+            Chamber.deleted_at.is_(None),
+            Chamber.is_active.is_(True),
+            AppointmentSlot.status == "OPEN",
+            func.lower(AppointmentSlot.slot_range) >= now_utc,
+        )
+        .correlate(Doctor)
+        .scalar_subquery()
+    )
+
     order_clauses: list[Any]
     if sort == "fee":
         order_clauses = [min_fee_expr.asc(), Doctor.experience_years.desc(), Doctor.id.asc()]
     elif sort == "experience":
         order_clauses = [Doctor.experience_years.desc(), min_fee_expr.asc(), Doctor.id.asc()]
+    elif sort == "name":
+        order_clauses = [Doctor.full_name.asc(), Doctor.id.asc()]
+    elif sort == "availability":
+        order_clauses = [
+            next_slot_subq.asc().nulls_last(),
+            Doctor.experience_years.desc(),
+            Doctor.id.asc(),
+        ]
     elif has_coords:
         order_clauses = [min_dist_expr.asc(), Doctor.experience_years.desc(), Doctor.id.asc()]
     else:
@@ -533,7 +600,13 @@ async def search_doctors(
     offset = (page - 1) * limit
     doctor_agg_rows = (
         await db.execute(
-            select(Doctor, min_fee_expr, max_fee_expr, min_dist_expr)
+            select(
+                Doctor,
+                min_fee_expr,
+                max_fee_expr,
+                min_dist_expr,
+                next_slot_subq.label("next_slot"),
+            )
             .join(Chamber, Chamber.doctor_id == Doctor.id)
             .where(*filters)  # type: ignore[arg-type]
             .group_by(Doctor.id)
@@ -575,7 +648,30 @@ async def search_doctors(
     }
     for c_row in chamber_rows:
         chamber = c_row[0]
-        dist_km = round(float(c_row[3]) / 1000.0, 2) if has_coords else None
+        has_chamber_coords = (
+            chamber.latitude_deg is not None and chamber.longitude_deg is not None
+        )
+        c_lat = (
+            float(chamber.latitude_deg)
+            if has_chamber_coords
+            else (float(c_row[1]) if c_row[1] or c_row[2] else None)
+        )
+        c_lng = (
+            float(chamber.longitude_deg)
+            if has_chamber_coords
+            else (float(c_row[2]) if c_row[1] or c_row[2] else None)
+        )
+        dist_km = (
+            round(haversine_km(lat, lng, c_lat, c_lng), 2)
+            if (
+                has_coords
+                and lat is not None
+                and lng is not None
+                and c_lat is not None
+                and c_lng is not None
+            )
+            else None
+        )
         chambers_by_doctor[chamber.doctor_id].append(
             ChamberSearchOut(
                 id=chamber.id,
@@ -584,8 +680,13 @@ async def search_doctors(
                 address_line2=chamber.address_line2,
                 city=chamber.city,
                 postal_code=chamber.postal_code,
-                lat=float(c_row[1]),
-                lng=float(c_row[2]),
+                formatted_address=chamber.formatted_address,
+                locality=chamber.locality,
+                state=chamber.state,
+                country=chamber.country,
+                osm_place_id=chamber.osm_place_id,
+                lat=c_lat,
+                lng=c_lng,
                 phone=chamber.phone,
                 consultation_fee=chamber.consultation_fee,
                 currency=chamber.currency,
@@ -603,7 +704,13 @@ async def search_doctors(
         min_fee = row[1]
         max_fee = row[2]
         matched_chambers = chambers_by_doctor.get(doctor.id, [])
-        doc_dist_km = round(float(row[3]) / 1000.0, 2) if has_coords else None
+        chamber_distances = [c.distance_km for c in matched_chambers if c.distance_km is not None]
+        doc_dist_km = (
+            min(chamber_distances)
+            if chamber_distances
+            else (round(float(row[3]) / 1000.0, 2) if has_coords else None)
+        )
+        next_slot: datetime | None = row[4]
         v_status: VerificationStatus = doctor.verification_status
         items.append(
             DoctorSearchItemOut(
@@ -618,7 +725,7 @@ async def search_doctors(
                 max_fee=max_fee,
                 currency=matched_chambers[0].currency if matched_chambers else "INR",
                 distance_km=doc_dist_km,
-                next_available_slot=None,
+                next_available_slot=next_slot,
                 chambers=matched_chambers,
             )
         )

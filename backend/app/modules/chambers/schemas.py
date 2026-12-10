@@ -32,6 +32,11 @@ class ChamberCreate(BaseModel):
     address_line2: str | None = Field(default=None, max_length=240)
     city: str = Field(min_length=2, max_length=100)
     postal_code: str = Field(min_length=2, max_length=24)
+    formatted_address: str | None = Field(default=None, max_length=320)
+    locality: str | None = Field(default=None, max_length=120)
+    state: str | None = Field(default=None, max_length=100)
+    country: str | None = Field(default=None, max_length=100)
+    osm_place_id: str | None = Field(default=None, max_length=160)
     lat: float | None = Field(default=None, ge=-90.0, le=90.0)
     lng: float | None = Field(default=None, ge=-180.0, le=180.0)
     phone: str = Field(min_length=5, max_length=32)
@@ -61,6 +66,11 @@ class ChamberUpdate(BaseModel):
     address_line2: str | None = Field(default=None, max_length=240)
     city: str | None = Field(default=None, min_length=2, max_length=100)
     postal_code: str | None = Field(default=None, min_length=2, max_length=24)
+    formatted_address: str | None = Field(default=None, max_length=320)
+    locality: str | None = Field(default=None, max_length=120)
+    state: str | None = Field(default=None, max_length=100)
+    country: str | None = Field(default=None, max_length=100)
+    osm_place_id: str | None = Field(default=None, max_length=160)
     lat: float | None = Field(default=None, ge=-90.0, le=90.0)
     lng: float | None = Field(default=None, ge=-180.0, le=180.0)
     phone: str | None = Field(default=None, min_length=5, max_length=32)
@@ -100,8 +110,13 @@ class ChamberOut(BaseModel):
     address_line2: str | None
     city: str
     postal_code: str
-    lat: float
-    lng: float
+    formatted_address: str | None = None
+    locality: str | None = None
+    state: str | None = None
+    country: str | None = None
+    osm_place_id: str | None = None
+    lat: float | None = None
+    lng: float | None = None
     phone: str
     consultation_fee: Decimal
     currency: str
@@ -122,8 +137,13 @@ class ChamberPublicOut(BaseModel):
     address_line2: str | None
     city: str
     postal_code: str
-    lat: float
-    lng: float
+    formatted_address: str | None = None
+    locality: str | None = None
+    state: str | None = None
+    country: str | None = None
+    osm_place_id: str | None = None
+    lat: float | None = None
+    lng: float | None = None
     phone: str
     consultation_fee: Decimal
     currency: str
@@ -131,3 +151,42 @@ class ChamberPublicOut(BaseModel):
     slot_duration_minutes: int
     notes: str | None
     is_active: bool
+
+
+class LocationSuggestionOut(BaseModel):
+    """Normalized OpenStreetMap/Photon autocomplete or reverse-geocoded place."""
+
+    osm_place_id: str | None = None
+    label: str
+    formatted_address: str
+    name: str | None = None
+    street: str | None = None
+    locality: str | None = None
+    city: str | None = None
+    state: str | None = None
+    postal_code: str | None = None
+    country: str | None = None
+    lat: float
+    lng: float
+
+
+class LocationSearchResponseOut(BaseModel):
+    """Photon autocomplete response envelope with cache/degradation metadata."""
+
+    items: list[LocationSuggestionOut]
+    source: str = "photon"
+    cached: bool = False
+    degraded: bool = False
+    attribution: str = "OpenStreetMap contributors via Photon"
+
+
+class ReverseGeocodeOut(BaseModel):
+    """Reverse-geocoded coordinate lookup response."""
+
+    place: LocationSuggestionOut | None = None
+    lat: float
+    lng: float
+    source: str = "photon"
+    cached: bool = False
+    degraded: bool = False
+    attribution: str = "OpenStreetMap contributors via Photon"

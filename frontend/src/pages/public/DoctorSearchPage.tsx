@@ -1,35 +1,77 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
+import { Crosshair, List, Map as MapIcon, MapPin, Navigation } from "lucide-react";
+import { DoctorDiscoveryMap } from "../../components/location/DoctorDiscoveryMap";
+import { PhotonAutocompleteInput } from "../../components/location/PhotonAutocompleteInput";
 import { searchDoctors } from "../../services/doctorService";
+import {
+  buildOsmDirectionsUrl,
+  detectBrowserLocation,
+  formatAreaCityState,
+  reverseGeocode,
+} from "../../services/locationService";
 import type {
   DoctorSearchItem,
   DoctorSearchParams,
+  LocationSuggestion,
   NormalizedApiError,
 } from "../../types/api";
+
+const RADIUS_OPTIONS = ["2", "5", "10", "25", "50"] as const;
+const WEEKDAYS = [
+  { value: "", label: "Any day" },
+  { value: "0", label: "Monday" },
+  { value: "1", label: "Tuesday" },
+  { value: "2", label: "Wednesday" },
+  { value: "3", label: "Thursday" },
+  { value: "4", label: "Friday" },
+  { value: "5", label: "Saturday" },
+  { value: "6", label: "Sunday" },
+] as const;
 
 export function DoctorSearchPage() {
   const [q, setQ] = useState("");
   const [specialization, setSpecialization] = useState("");
+  const [locationQuery, setLocationQuery] = useState("");
   const [city, setCity] = useState("");
   const [pincode, setPincode] = useState("");
   const [area, setArea] = useState("");
   const [gpsCoords, setGpsCoords] = useState<{ lat: number; lng: number } | null>(null);
+  const [detectedPlaceLabel, setDetectedPlaceLabel] = useState<string | null>(null);
   const [radiusKm, setRadiusKm] = useState("10");
+  const [consultationDay, setConsultationDay] = useState("");
+  const [availableOnly, setAvailableOnly] = useState(false);
   const [feeMinInput, setFeeMinInput] = useState("");
   const [feeMaxInput, setFeeMaxInput] = useState("");
   const [verifiedOnly, setVerifiedOnly] = useState(false);
-  const [sort, setSort] = useState<"distance" | "fee" | "experience">("distance");
+  const [sort, setSort] = useState<
+    "distance" | "availability" | "name" | "fee" | "experience"
+  >("distance");
   const [page, setPage] = useState(1);
+
+  const [viewMode, setViewMode] = useState<"list" | "map">("list");
+  const [pickOriginMode, setPickOriginMode] = useState(false);
+  const [selectedDoctorId, setSelectedDoctorId] = useState<string | null>(null);
 
   const [items, setItems] = useState<DoctorSearchItem[]>([]);
   const [total, setTotal] = useState(0);
   const [limit] = useState(10);
   const [loading, setLoading] = useState(true);
+  const [detecting, setDetecting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [geoMessage, setGeoMessage] = useState<string | null>(null);
 
   const runSearch = useCallback(
-    async (targetPage: number, overrideCoords?: { lat: number; lng: number } | null) => {
+    async (
+      targetPage: number,
+      overrides?: {
+        coords?: { lat: number; lng: number } | null;
+        radius?: string;
+        city?: string;
+        area?: string;
+        pincode?: string;
+      },
+    ) => {
       setLoading(true);
       setError(null);
       try {
@@ -41,15 +83,30 @@ export function DoctorSearchPage() {
         };
         if (q.trim()) params.q = q.trim();
         if (specialization.trim()) params.specialization = specialization.trim();
-        if (city.trim()) params.city = city.trim();
-        if (pincode.trim()) params.pincode = pincode.trim();
-        if (area.trim()) params.area = area.trim();
 
-        const effectiveCoords = overrideCoords !== undefined ? overrideCoords : gpsCoords;
+        const effectiveCity = overrides?.city !== undefined ? overrides.city : city;
+        const effectivePincode = overrides?.pincode !== undefined ? overrides.pincode : pincode;
+        const effectiveArea = overrides?.area !== undefined ? overrides.area : area;
+
+        if (effectiveCity.trim()) params.city = effectiveCity.trim();
+        if (effectivePincode.trim()) params.pincode = effectivePincode.trim();
+        if (effectiveArea.trim()) params.area = effectiveArea.trim();
+
+        const effectiveCoords =
+          overrides && "coords" in overrides ? overrides.coords ?? null : gpsCoords;
+        const effectiveRadius = Number(overrides?.radius ?? radiusKm) || 10;
+
         if (effectiveCoords) {
           params.lat = effectiveCoords.lat;
           params.lng = effectiveCoords.lng;
-          params.radius_km = Number(radiusKm) || 10;
+          params.radius_km = effectiveRadius;
+        }
+
+        if (consultationDay !== "") {
+          params.consultation_day = Number(consultationDay);
+        }
+        if (availableOnly) {
+          params.available_only = true;
         }
 
         if (feeMinInput.trim() !== "") params.fee_min = Number(feeMinInput);
@@ -59,13 +116,35 @@ export function DoctorSearchPage() {
         setItems(data.items);
         setTotal(data.total);
         setPage(data.page);
+        if (data.items.length > 0) {
+          setSelectedDoctorId((prev) =>
+            prev && data.items.some((d) => d.id === prev) ? prev : data.items[0].id,
+          );
+        } else {
+          setSelectedDoctorId(null);
+        }
       } catch (err) {
         setError((err as NormalizedApiError).message || "Failed to search doctors.");
       } finally {
         setLoading(false);
       }
     },
-    [area, city, feeMaxInput, feeMinInput, gpsCoords, limit, pincode, q, radiusKm, sort, specialization, verifiedOnly],
+    [
+      area,
+      availableOnly,
+      city,
+      consultationDay,
+      feeMaxInput,
+      feeMinInput,
+      gpsCoords,
+      limit,
+      pincode,
+      q,
+      radiusKm,
+      sort,
+      specialization,
+      verifiedOnly,
+    ],
   );
 
   useEffect(() => {
@@ -79,41 +158,85 @@ export function DoctorSearchPage() {
     void runSearch(1);
   };
 
-  const handleUseMyLocation = () => {
-    if (!("geolocation" in navigator)) {
-      setGeoMessage("Browser geolocation is unavailable.");
-      return;
+  const handleUseMyLocation = async () => {
+    setDetecting(true);
+    setGeoMessage("Detecting your current location...");
+    try {
+      const nextCoords = await detectBrowserLocation();
+      setGpsCoords(nextCoords);
+      const rev = await reverseGeocode(nextCoords.lat, nextCoords.lng);
+      const readable = rev.place
+        ? formatAreaCityState(rev.place)
+        : `${nextCoords.lat.toFixed(4)}, ${nextCoords.lng.toFixed(4)}`;
+      setDetectedPlaceLabel(readable);
+      setLocationQuery(readable);
+      setGeoMessage(
+        `Detected ${readable} — showing registered LOCDOCT doctors within ${radiusKm} km.`,
+      );
+      await runSearch(1, { coords: nextCoords, city: "", area: "", pincode: "" });
+    } catch (err) {
+      setGeoMessage(
+        (err as Error).message ||
+          "Could not get browser location. Try searching by city, area, or PIN code.",
+      );
+    } finally {
+      setDetecting(false);
     }
-    setGeoMessage("Detecting your current area...");
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        const nextCoords = {
-          lat: Number(pos.coords.latitude.toFixed(6)),
-          lng: Number(pos.coords.longitude.toFixed(6)),
-        };
-        setGpsCoords(nextCoords);
-        setGeoMessage(`Filtering doctors within ${radiusKm} km of your current device location.`);
-        void runSearch(1, nextCoords);
-      },
-      (err) => {
-        setGeoMessage(err.message || "Could not get browser location.");
-      },
-      { enableHighAccuracy: true, timeout: 10000 },
-    );
+  };
+
+  const handleLocationSuggestionSelect = (place: LocationSuggestion) => {
+    const nextCoords = {
+      lat: Number(place.lat.toFixed(6)),
+      lng: Number(place.lng.toFixed(6)),
+    };
+    const readable = formatAreaCityState(place) || place.formatted_address;
+    setGpsCoords(nextCoords);
+    setDetectedPlaceLabel(readable);
+    setGeoMessage(`Searching LOCDOCT doctors within ${radiusKm} km of ${readable}.`);
+    void runSearch(1, { coords: nextCoords, city: "", area: "", pincode: "" });
+  };
+
+  const handlePickOriginFromMap = async (lat: number, lng: number) => {
+    const nextCoords = { lat, lng };
+    setGpsCoords(nextCoords);
+    setPickOriginMode(false);
+    const rev = await reverseGeocode(lat, lng);
+    const readable = rev.place
+      ? formatAreaCityState(rev.place)
+      : `${lat.toFixed(4)}, ${lng.toFixed(4)}`;
+    setDetectedPlaceLabel(readable);
+    setLocationQuery(readable);
+    setGeoMessage(`Map pin set to ${readable} — showing doctors within ${radiusKm} km.`);
+    await runSearch(1, { coords: nextCoords, city: "", area: "", pincode: "" });
+  };
+
+  const handleRadiusSelect = (nextRadius: string) => {
+    setRadiusKm(nextRadius);
+    if (gpsCoords) {
+      setGeoMessage(
+        `Updated radius to ${nextRadius} km around ${detectedPlaceLabel ?? "selected location"}.`,
+      );
+      void runSearch(1, { radius: nextRadius });
+    }
   };
 
   const handleClearFilters = () => {
     setQ("");
     setSpecialization("");
+    setLocationQuery("");
     setCity("");
     setPincode("");
     setArea("");
     setGpsCoords(null);
+    setDetectedPlaceLabel(null);
     setRadiusKm("10");
+    setConsultationDay("");
+    setAvailableOnly(false);
     setFeeMinInput("");
     setFeeMaxInput("");
     setVerifiedOnly(false);
     setSort("distance");
+    setPickOriginMode(false);
     setGeoMessage(null);
     setError(null);
     void searchDoctors({ page: 1, limit, sort: "distance" })
@@ -121,6 +244,7 @@ export function DoctorSearchPage() {
         setItems(data.items);
         setTotal(data.total);
         setPage(data.page);
+        setSelectedDoctorId(data.items[0]?.id ?? null);
       })
       .catch((err) => setError((err as NormalizedApiError).message || "Failed to search doctors."));
   };
@@ -129,18 +253,135 @@ export function DoctorSearchPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold text-white">Find Local Doctors &amp; Chambers</h1>
-        <p className="mt-1 text-sm text-slate-300">
-          Search independent medical practitioners by city, pincode, area, specialty, consultation
-          fee, and verification status.
-        </p>
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <span className="font-hand text-xl text-cyan-200">zero-cost OpenStreetMap discovery</span>
+          <h1 className="text-2xl font-bold text-white sm:text-3xl">Find Local Doctors &amp; Chambers</h1>
+          <p className="mt-1 text-sm text-slate-300">
+            Search verified independent doctors registered on LOCDOCT using Photon location lookup
+            and accurate Haversine distance filtering.
+          </p>
+        </div>
+
+        <div
+          role="group"
+          aria-label="Results view mode"
+          className="inline-flex rounded-xl border border-white/15 bg-slate-900/80 p-1"
+        >
+          <button
+            type="button"
+            onClick={() => {
+              setViewMode("list");
+              setPickOriginMode(false);
+            }}
+            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+              viewMode === "list"
+                ? "bg-cyan-400 text-slate-950"
+                : "text-slate-300 hover:text-white"
+            }`}
+          >
+            <List className="h-3.5 w-3.5" />
+            List View
+          </button>
+          <button
+            type="button"
+            onClick={() => setViewMode("map")}
+            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+              viewMode === "map"
+                ? "bg-cyan-400 text-slate-950"
+                : "text-slate-300 hover:text-white"
+            }`}
+          >
+            <MapIcon className="h-3.5 w-3.5" />
+            Map View
+          </button>
+        </div>
       </div>
 
-      <form
-        onSubmit={handleSubmit}
-        className="glass-dark space-y-4 rounded-2xl p-5"
-      >
+      <form onSubmit={handleSubmit} className="glass-dark space-y-4 rounded-2xl p-5">
+        {/* Location search & quick detection row */}
+        <div className="grid gap-3 lg:grid-cols-12">
+          <div className="lg:col-span-6">
+            <PhotonAutocompleteInput
+              id="search-photon-location"
+              label="Search Area, City, or PIN Code (OpenStreetMap / Photon)"
+              placeholder="e.g. Indiranagar, Bengaluru, or 560038"
+              value={locationQuery}
+              onChange={setLocationQuery}
+              onSelect={handleLocationSuggestionSelect}
+              biasCoords={gpsCoords}
+            />
+          </div>
+
+          <div className="flex flex-wrap items-end gap-2 lg:col-span-6">
+            <button
+              type="button"
+              disabled={detecting}
+              onClick={() => void handleUseMyLocation()}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-cyan-400/35 bg-cyan-500/15 px-3.5 py-2.5 text-xs font-semibold text-cyan-100 transition hover:bg-cyan-500/25 disabled:opacity-60"
+            >
+              <Crosshair className="h-3.5 w-3.5" />
+              {detecting ? "Detecting location..." : "Use My Current Location"}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setViewMode("map");
+                setPickOriginMode((prev) => !prev);
+              }}
+              className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2.5 text-xs font-semibold transition ${
+                pickOriginMode
+                  ? "border-emerald-400/50 bg-emerald-500/20 text-emerald-100"
+                  : "border-white/15 bg-white/5 text-slate-200 hover:bg-white/10"
+              }`}
+            >
+              <MapPin className="h-3.5 w-3.5" />
+              {pickOriginMode ? "Click Map Now..." : "Select on Map"}
+            </button>
+
+            {gpsCoords && (
+              <button
+                type="button"
+                onClick={() => {
+                  setGpsCoords(null);
+                  setDetectedPlaceLabel(null);
+                  setLocationQuery("");
+                  setGeoMessage(null);
+                  void runSearch(1, { coords: null });
+                }}
+                className="rounded-xl border border-white/15 bg-white/5 px-3 py-2.5 text-xs text-slate-300 hover:bg-white/10"
+              >
+                Clear Pin
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Distance radius selector (2, 5, 10, 25, 50 km) */}
+        <div className="flex flex-wrap items-center gap-2 rounded-xl border border-white/10 bg-slate-900/50 px-3.5 py-2.5 text-xs">
+          <span className="font-semibold text-slate-300">Nearby radius:</span>
+          {RADIUS_OPTIONS.map((km) => (
+            <button
+              key={km}
+              type="button"
+              onClick={() => handleRadiusSelect(km)}
+              className={`rounded-full border px-3 py-1 font-medium transition ${
+                radiusKm === km
+                  ? "border-cyan-400/60 bg-cyan-500/25 text-cyan-100"
+                  : "border-white/10 bg-white/5 text-slate-300 hover:bg-white/10"
+              }`}
+            >
+              {km} km
+            </button>
+          ))}
+          {detectedPlaceLabel && (
+            <span className="ml-auto text-[11px] text-cyan-200">
+              Center: <strong>{detectedPlaceLabel}</strong>
+            </span>
+          )}
+        </div>
+
         <div className="grid gap-3 md:grid-cols-3">
           <div>
             <label htmlFor="search-q" className="block text-xs font-medium text-slate-300">
@@ -175,10 +416,21 @@ export function DoctorSearchPage() {
             <select
               id="search-sort"
               value={sort}
-              onChange={(e) => setSort(e.target.value as "distance" | "fee" | "experience")}
+              onChange={(e) =>
+                setSort(
+                  e.target.value as
+                    | "distance"
+                    | "availability"
+                    | "name"
+                    | "fee"
+                    | "experience",
+                )
+              }
               className="mt-1 w-full rounded-lg border border-white/15 bg-slate-900/80 px-3 py-2 text-sm text-slate-100"
             >
               <option value="distance">Nearest first</option>
+              <option value="availability">Availability first</option>
+              <option value="name">Name (A–Z)</option>
               <option value="fee">Lowest fee first</option>
               <option value="experience">Most experienced</option>
             </select>
@@ -227,48 +479,67 @@ export function DoctorSearchPage() {
           </div>
           <div>
             <label htmlFor="search-radius" className="block text-xs font-medium text-slate-300">
-              GPS Radius
+              Distance Radius
             </label>
             <select
               id="search-radius"
               value={radiusKm}
-              onChange={(e) => setRadiusKm(e.target.value)}
+              onChange={(e) => handleRadiusSelect(e.target.value)}
               className="mt-1 w-full rounded-lg border border-white/15 bg-slate-900/80 px-3 py-2 text-sm text-slate-100"
             >
+              <option value="2">Within 2 km</option>
               <option value="5">Within 5 km</option>
               <option value="10">Within 10 km</option>
               <option value="25">Within 25 km</option>
               <option value="50">Within 50 km</option>
-              <option value="100">Within 100 km</option>
             </select>
           </div>
           <div>
-            <label htmlFor="search-fee-min" className="block text-xs font-medium text-slate-300">
-              Min Fee
+            <label htmlFor="search-day" className="block text-xs font-medium text-slate-300">
+              Consultation Day
             </label>
-            <input
-              id="search-fee-min"
-              type="number"
-              min="0"
-              value={feeMinInput}
-              onChange={(e) => setFeeMinInput(e.target.value)}
-              placeholder="0"
-              className="mt-1 w-full rounded-lg border border-white/15 bg-slate-900/80 px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500"
-            />
+            <select
+              id="search-day"
+              value={consultationDay}
+              onChange={(e) => setConsultationDay(e.target.value)}
+              className="mt-1 w-full rounded-lg border border-white/15 bg-slate-900/80 px-3 py-2 text-sm text-slate-100"
+            >
+              {WEEKDAYS.map((day) => (
+                <option key={day.label} value={day.value}>
+                  {day.label}
+                </option>
+              ))}
+            </select>
           </div>
-          <div>
-            <label htmlFor="search-fee-max" className="block text-xs font-medium text-slate-300">
-              Max Fee
-            </label>
-            <input
-              id="search-fee-max"
-              type="number"
-              min="0"
-              value={feeMaxInput}
-              onChange={(e) => setFeeMaxInput(e.target.value)}
-              placeholder="2000"
-              className="mt-1 w-full rounded-lg border border-white/15 bg-slate-900/80 px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500"
-            />
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <label htmlFor="search-fee-min" className="block text-xs font-medium text-slate-300">
+                Min Fee
+              </label>
+              <input
+                id="search-fee-min"
+                type="number"
+                min="0"
+                value={feeMinInput}
+                onChange={(e) => setFeeMinInput(e.target.value)}
+                placeholder="0"
+                className="mt-1 w-full rounded-lg border border-white/15 bg-slate-900/80 px-2.5 py-2 text-sm text-slate-100 placeholder:text-slate-500"
+              />
+            </div>
+            <div>
+              <label htmlFor="search-fee-max" className="block text-xs font-medium text-slate-300">
+                Max Fee
+              </label>
+              <input
+                id="search-fee-max"
+                type="number"
+                min="0"
+                value={feeMaxInput}
+                onChange={(e) => setFeeMaxInput(e.target.value)}
+                placeholder="2000"
+                className="mt-1 w-full rounded-lg border border-white/15 bg-slate-900/80 px-2.5 py-2 text-sm text-slate-100 placeholder:text-slate-500"
+              />
+            </div>
           </div>
         </div>
 
@@ -283,13 +554,15 @@ export function DoctorSearchPage() {
               />
               Verified practitioners only
             </label>
-            <button
-              type="button"
-              onClick={handleUseMyLocation}
-              className="rounded-lg border border-white/15 bg-white/5 px-3 py-1.5 text-xs font-medium text-cyan-200 transition hover:bg-white/10"
-            >
-              Use My Location
-            </button>
+            <label className="flex items-center gap-2 text-sm text-slate-300">
+              <input
+                type="checkbox"
+                checked={availableOnly}
+                onChange={(e) => setAvailableOnly(e.target.checked)}
+                className="rounded border-white/25 bg-slate-900 text-cyan-400"
+              />
+              Published schedule only
+            </label>
           </div>
 
           <div className="flex items-center gap-2">
@@ -314,125 +587,197 @@ export function DoctorSearchPage() {
       {error && (
         <div
           role="alert"
-          className="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-900"
+          className="rounded-xl border border-rose-400/35 bg-rose-500/15 px-4 py-3 text-sm text-rose-200"
         >
           {error}
         </div>
       )}
 
       {loading ? (
-        <p className="text-sm text-slate-600">Searching doctors...</p>
+        <div className="space-y-4">
+          <p className="text-sm text-slate-400">Searching doctors...</p>
+          {[1, 2].map((skeleton) => (
+            <div
+              key={skeleton}
+              className="glass-dark h-36 animate-pulse rounded-2xl border border-white/10 bg-slate-900/50 p-5"
+            />
+          ))}
+        </div>
       ) : (
         <div className="space-y-4">
-          <p className="text-sm text-slate-600">
-            Found <strong className="text-slate-900">{total}</strong> matching{" "}
-            {total === 1 ? "doctor" : "doctors"}.
-          </p>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-sm text-slate-300">
+              Found <strong className="text-white">{total}</strong> matching{" "}
+              {total === 1 ? "doctor" : "doctors"}.
+            </p>
+            {gpsCoords && (
+              <p className="text-xs text-cyan-200">
+                Sorted by Haversine distance within {radiusKm} km
+              </p>
+            )}
+          </div>
+
+          {viewMode === "map" && (
+            <DoctorDiscoveryMap
+              doctors={items}
+              originCoords={gpsCoords}
+              radiusKm={Number(radiusKm) || 10}
+              selectedDoctorId={selectedDoctorId}
+              onSelectDoctor={setSelectedDoctorId}
+              pickOriginMode={pickOriginMode}
+              onPickOrigin={(lat, lng) => void handlePickOriginFromMap(lat, lng)}
+            />
+          )}
 
           {items.length === 0 ? (
             <div className="glass-dark rounded-2xl border border-dashed border-white/15 p-8 text-center text-sm text-slate-300">
-              No doctors matched your current filters. Try another city, pincode, area, or clear
-              filters.
+              No doctors matched your current filters. Try expanding the distance radius (e.g.
+              25 km or 50 km), choosing another city/pincode, or clearing filters.
             </div>
-          ) : (
+          ) : viewMode === "list" ? (
             <div className="space-y-4">
-              {items.map((doctor) => (
-                <article
-                  key={doctor.id}
-                  className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm space-y-4"
-                >
-                  <div className="flex flex-wrap items-start justify-between gap-4">
-                    <div className="flex items-center gap-3">
-                      {doctor.photo_url ? (
-                        <img
-                          src={doctor.photo_url}
-                          alt={doctor.full_name}
-                          className="h-14 w-14 rounded-full border border-slate-200 object-cover"
-                        />
-                      ) : (
-                        <div className="flex h-14 w-14 items-center justify-center rounded-full bg-indigo-100 text-sm font-bold text-indigo-800">
-                          {doctor.full_name.slice(0, 2).toUpperCase()}
+              {items.map((doctor) => {
+                const isHighlighted = doctor.id === selectedDoctorId;
+                const primaryChamber = doctor.chambers[0];
+                return (
+                  <article
+                    key={doctor.id}
+                    onMouseEnter={() => setSelectedDoctorId(doctor.id)}
+                    className={`glass-dark space-y-4 rounded-2xl border p-5 transition ${
+                      isHighlighted
+                        ? "border-cyan-400/50 shadow-glow-cyan"
+                        : "border-white/15 hover:border-white/25"
+                    }`}
+                  >
+                    <div className="flex flex-wrap items-start justify-between gap-4">
+                      <div className="flex items-center gap-3">
+                        {doctor.photo_url ? (
+                          <img
+                            src={doctor.photo_url}
+                            alt={doctor.full_name}
+                            className="h-14 w-14 rounded-full border border-white/20 object-cover"
+                          />
+                        ) : (
+                          <div className="flex h-14 w-14 items-center justify-center rounded-full border border-cyan-400/30 bg-cyan-500/15 text-sm font-bold text-cyan-200">
+                            {doctor.full_name.slice(0, 2).toUpperCase()}
+                          </div>
+                        )}
+                        <div>
+                          <Link
+                            to={`/doctors/${doctor.id}`}
+                            className="text-lg font-semibold text-white hover:text-cyan-300 hover:underline"
+                          >
+                            {doctor.full_name}
+                          </Link>
+                          <p className="text-sm text-slate-300">
+                            {doctor.specialization || "General Practice"} • {doctor.experience_years}{" "}
+                            yrs experience
+                          </p>
                         </div>
-                      )}
-                      <div>
-                        <Link
-                          to={`/doctors/${doctor.id}`}
-                          className="text-lg font-semibold text-slate-900 hover:underline"
+                      </div>
+
+                      <div className="flex flex-col items-end gap-1">
+                        <span
+                          className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+                            doctor.is_verified
+                              ? "border border-emerald-400/35 bg-emerald-500/15 text-emerald-200"
+                              : "border border-white/15 bg-white/5 text-slate-300"
+                          }`}
                         >
-                          {doctor.full_name}
-                        </Link>
-                        <p className="text-sm text-slate-600">
-                          {doctor.specialization || "General Practice"} • {doctor.experience_years}{" "}
-                          yrs experience
+                          {doctor.is_verified ? "Verified Practitioner" : "Unverified"}
+                        </span>
+                        <p className="text-sm font-semibold text-white">
+                          {doctor.min_fee === doctor.max_fee
+                            ? `${doctor.currency} ${doctor.min_fee}`
+                            : `${doctor.currency} ${doctor.min_fee} – ${doctor.max_fee}`}
                         </p>
+                        {doctor.distance_km !== null && (
+                          <p className="text-xs font-medium text-cyan-200">
+                            {doctor.distance_km} km away
+                          </p>
+                        )}
                       </div>
                     </div>
 
-                    <div className="flex flex-col items-end gap-1">
-                      <span
-                        className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold ${
-                          doctor.is_verified
-                            ? "bg-emerald-100 text-emerald-800"
-                            : "bg-slate-100 text-slate-700"
-                        }`}
-                      >
-                        {doctor.is_verified ? "Verified Practitioner" : "Unverified"}
+                    <div className="space-y-2">
+                      <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-400">
+                        Matching Chambers ({doctor.chambers.length})
+                      </h3>
+                      <div className="grid gap-2 md:grid-cols-2">
+                        {doctor.chambers.map((chamber) => (
+                          <div
+                            key={chamber.id}
+                            className="rounded-xl border border-white/10 bg-slate-900/70 p-3 text-xs"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <strong className="text-white">{chamber.name}</strong>
+                              <span className="font-medium text-cyan-200">
+                                {chamber.currency} {chamber.consultation_fee}
+                              </span>
+                            </div>
+                            <p className="mt-1 text-slate-300">
+                              {chamber.formatted_address ??
+                                `${chamber.address_line1}, ${chamber.city} ${chamber.postal_code}`}
+                            </p>
+                            <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 text-slate-400">
+                              <span>Slot: {chamber.slot_duration_minutes} min</span>
+                              {chamber.distance_km !== null && (
+                                <span className="text-cyan-300">{chamber.distance_km} km</span>
+                              )}
+                              {typeof chamber.lat === "number" &&
+                                typeof chamber.lng === "number" &&
+                                (chamber.lat !== 0 || chamber.lng !== 0) && (
+                                  <a
+                                    href={buildOsmDirectionsUrl(chamber.lat, chamber.lng)}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="inline-flex items-center gap-1 text-cyan-300 hover:underline"
+                                  >
+                                    <Navigation className="h-3 w-3" />
+                                    Directions
+                                  </a>
+                                )}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-3 text-xs">
+                      <span className="text-slate-400">
+                        {doctor.next_available_slot
+                          ? `Next open slot: ${new Date(doctor.next_available_slot).toLocaleString()}`
+                          : "Appointment schedule slots will appear here once published."}
                       </span>
-                      <p className="text-sm font-semibold text-slate-900">
-                        {doctor.min_fee === doctor.max_fee
-                          ? `${doctor.currency} ${doctor.min_fee}`
-                          : `${doctor.currency} ${doctor.min_fee} – ${doctor.max_fee}`}
-                      </p>
-                      {doctor.distance_km !== null && (
-                        <p className="text-xs text-slate-600">{doctor.distance_km} km away</p>
-                      )}
-                    </div>
-                  </div>
-
-                  <div className="space-y-2">
-                    <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-                      Matching Chambers ({doctor.chambers.length})
-                    </h3>
-                    <div className="grid gap-2 md:grid-cols-2">
-                      {doctor.chambers.map((chamber) => (
-                        <div
-                          key={chamber.id}
-                          className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs"
+                      <div className="flex flex-wrap items-center gap-3">
+                        {primaryChamber &&
+                          typeof primaryChamber.lat === "number" &&
+                          typeof primaryChamber.lng === "number" && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSelectedDoctorId(doctor.id);
+                                setViewMode("map");
+                              }}
+                              className="inline-flex items-center gap-1 text-slate-300 hover:text-cyan-200"
+                            >
+                              <MapPin className="h-3.5 w-3.5" />
+                              Show on Map
+                            </button>
+                          )}
+                        <Link
+                          to={`/doctors/${doctor.id}`}
+                          className="rounded-lg bg-cyan-400/15 px-3 py-1.5 font-semibold text-cyan-200 transition hover:bg-cyan-400/25"
                         >
-                          <div className="flex items-center justify-between gap-2">
-                            <strong className="text-slate-900">{chamber.name}</strong>
-                            <span className="font-medium text-slate-800">
-                              {chamber.currency} {chamber.consultation_fee}
-                            </span>
-                          </div>
-                          <p className="mt-1 text-slate-600">
-                            {chamber.address_line1}, {chamber.city} {chamber.postal_code}
-                          </p>
-                          <div className="mt-1 flex items-center justify-between text-slate-500">
-                            <span>Slot: {chamber.slot_duration_minutes} min</span>
-                            {chamber.distance_km !== null && <span>{chamber.distance_km} km</span>}
-                          </div>
-                        </div>
-                      ))}
+                          View Profile &amp; Book &rarr;
+                        </Link>
+                      </div>
                     </div>
-                  </div>
-
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3 text-xs">
-                    <span className="text-slate-500">
-                      {doctor.next_available_slot ??
-                        "Appointment schedule slots will appear here once published."}
-                    </span>
-                    <Link
-                      to={`/doctors/${doctor.id}`}
-                      className="font-semibold text-cyan-300 transition hover:text-cyan-200"
-                    >
-                      View Full Profile &rarr;
-                    </Link>
-                  </div>
-                </article>
-              ))}
+                  </article>
+                );
+              })}
             </div>
-          )}
+          ) : null}
 
           {totalPages > 1 && (
             <div className="flex items-center justify-between pt-2">
@@ -440,18 +785,18 @@ export function DoctorSearchPage() {
                 type="button"
                 disabled={page <= 1}
                 onClick={() => void runSearch(page - 1)}
-                className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 disabled:opacity-50"
+                className="rounded-lg border border-white/15 bg-white/5 px-3 py-1.5 text-sm font-medium text-slate-200 disabled:opacity-50"
               >
                 Previous
               </button>
-              <span className="text-sm text-slate-600">
+              <span className="text-sm text-slate-300">
                 Page {page} of {totalPages}
               </span>
               <button
                 type="button"
                 disabled={page >= totalPages}
                 onClick={() => void runSearch(page + 1)}
-                className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 disabled:opacity-50"
+                className="rounded-lg border border-white/15 bg-white/5 px-3 py-1.5 text-sm font-medium text-slate-200 disabled:opacity-50"
               >
                 Next
               </button>

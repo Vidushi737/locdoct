@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="locdoct-bg" x1="6" y1="4" x2="58" y2="60" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#2dd4bf" />
+      <stop offset="55%" stop-color="#22d3ee" />
+      <stop offset="100%" stop-color="#0ea5e9" />
+    </linearGradient>
+    <linearGradient id="locdoct-coat" x1="16" y1="36" x2="48" y2="58" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffffff" />
+      <stop offset="100%" stop-color="#e0f2fe" />
+    </linearGradient>
+  </defs>
+  <rect x="1" y="1" width="62" height="62" rx="16" fill="url(#locdoct-bg)" />
+  <rect x="2" y="2" width="60" height="60" rx="15" stroke="#ffffff" stroke-opacity="0.35" stroke-width="1.5" />
+  <!-- Head & Doctor Cap/Reflector -->
+  <circle cx="32" cy="23.5" r="10.5" fill="#0f172a" />
+  <circle cx="32" cy="24" r="8.2" fill="#fde6d2" />
+  <path d="M23 21.5c1.5-5.5 16.5-5.5 18 0-2-2.5-16-2.5-18 0Z" fill="#0f172a" />
+  <!-- Head Mirror / Medical Reflector -->
+  <circle cx="32" cy="15.5" r="4.5" fill="#ffffff" stroke="#0f172a" stroke-width="1.8" />
+  <circle cx="32" cy="15.5" r="1.7" fill="#06b6d4" />
+  <!-- White Coat & Collar -->
+  <path d="M13 57c0-11.5 8-19 19-19s19 7.5 19 19H13Z" fill="url(#locdoct-coat)" />
+  <path d="M25 38.5 32 47l7-8.5" fill="#0f766e" />
+  <path d="M25 38.5 29 49M39 38.5 35 49" stroke="#bae6fd" stroke-width="1.6" stroke-linecap="round" />
+  <!-- Stethoscope -->
+  <path d="M22.5 40.5c-1.8 7 2.8 11.5 9.5 11.5s11.3-4.5 9.5-11.5" stroke="#0f172a" stroke-width="2.8" stroke-linecap="round" />
+  <circle cx="32" cy="52.5" r="3" fill="#06b6d4" stroke="#0f172a" stroke-width="1.6" />
+  <!-- Small Medical Cross Badge -->
+  <rect x="44" y="7" width="14" height="14" rx="4.5" fill="#05070d" />
+  <path d="M51 10.5v7M47.5 14h7" stroke="#2dd4bf" stroke-width="2.4" stroke-linecap="round" />
+</svg>

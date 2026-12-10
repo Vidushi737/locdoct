@@ -39,6 +39,9 @@ class Chamber(Base):
         ),
         Index("ix_chambers_doctor_id", "doctor_id"),
         Index("ix_chambers_location", "location", postgresql_using="gist"),
+        Index("ix_chambers_city", "city"),
+        Index("ix_chambers_postal_code", "postal_code"),
+        Index("ix_chambers_osm_place_id", "osm_place_id"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
@@ -50,6 +53,13 @@ class Chamber(Base):
     address_line2: Mapped[str | None] = mapped_column(String(240), nullable=True)
     city: Mapped[str] = mapped_column(String(100), nullable=False)
     postal_code: Mapped[str] = mapped_column(String(24), nullable=False)
+    formatted_address: Mapped[str | None] = mapped_column(String(320), nullable=True)
+    locality: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    state: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    country: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    osm_place_id: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    latitude_deg: Mapped[Decimal | None] = mapped_column(Numeric(9, 6), nullable=True)
+    longitude_deg: Mapped[Decimal | None] = mapped_column(Numeric(9, 6), nullable=True)
     location: Mapped[Any] = mapped_column(GeographyPoint(), nullable=False)
     phone: Mapped[str] = mapped_column(String(32), nullable=False)
     consultation_fee: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)

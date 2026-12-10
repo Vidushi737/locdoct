@@ -100,7 +100,7 @@ class ChamberSearchOut(ChamberPublicOut):
 
 
 class DoctorSearchItemOut(BaseModel):
-    """Single doctor entry returned by geo-search (never fabricates slot times)."""
+    """Single doctor entry returned by Haversine + PostGIS geo-search."""
 
     id: uuid.UUID
     full_name: str
@@ -113,7 +113,7 @@ class DoctorSearchItemOut(BaseModel):
     max_fee: Decimal
     currency: str
     distance_km: float | None
-    next_available_slot: None = None
+    next_available_slot: datetime | None = None
     chambers: list[ChamberSearchOut]
 
 

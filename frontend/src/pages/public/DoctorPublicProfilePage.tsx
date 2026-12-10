@@ -183,7 +183,15 @@ export function DoctorPublicProfilePage() {
                   <span>Timezone: {chamber.timezone}</span>
                 </div>
                 {chamber.notes && <p className="text-xs text-slate-600">{chamber.notes}</p>}
-                <MapPinWrapper lat={chamber.lat} lng={chamber.lng} label={chamber.name} />
+                <MapPinWrapper
+                  lat={chamber.lat}
+                  lng={chamber.lng}
+                  label={chamber.name}
+                  address={
+                    chamber.formatted_address ??
+                    `${chamber.address_line1}${chamber.address_line2 ? `, ${chamber.address_line2}` : ""}, ${chamber.city} ${chamber.postal_code}`
+                  }
+                />
 
                 <div className="pt-2">
                   <button
