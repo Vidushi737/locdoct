@@ -52,6 +52,10 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
         response.headers.setdefault(
             "Permissions-Policy", "camera=(), microphone=(), geolocation=(self)"
         )
+        # LOCDOCT serves private health data and bearer-authenticated APIs. Prevent
+        # browsers and intermediary proxies from retaining responses on disk.
+        response.headers.setdefault("Cache-Control", "no-store")
+        response.headers.setdefault("Pragma", "no-cache")
         if not request.url.path.startswith(("/docs", "/redoc")):
             response.headers.setdefault(
                 "Content-Security-Policy",

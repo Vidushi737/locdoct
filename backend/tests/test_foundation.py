@@ -122,6 +122,18 @@ async def test_health_live_returns_ok_and_request_id() -> None:
     assert body["request_id"] == "req-phase1-check"
 
 
+async def test_security_headers_prevent_caching_private_api_responses() -> None:
+    app = create_app(_test_settings())
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        resp = await client.get("/health/live")
+
+    assert resp.headers["Cache-Control"] == "no-store"
+    assert resp.headers["Pragma"] == "no-cache"
+    assert resp.headers["X-Content-Type-Options"] == "nosniff"
+    assert resp.headers["X-Frame-Options"] == "DENY"
+    assert resp.headers["Content-Security-Policy"] == "default-src 'none'; frame-ancestors 'none'"
+
+
 async def test_health_ready_returns_503_when_dependencies_unconfigured_or_down() -> None:
     app = create_app(_test_settings())
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
