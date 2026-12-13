@@ -20,10 +20,7 @@ import type {
   DailyScheduleResponse,
   NormalizedApiError,
 } from "../../types/api";
-
-function todayIsoDate(): string {
-  return new Date().toISOString().slice(0, 10);
-}
+import { localIsoDate } from "../../utils/dates";
 
 function shiftIsoDate(isoDate: string, deltaDays: number): string {
   const dt = new Date(`${isoDate}T00:00:00Z`);
@@ -52,7 +49,7 @@ function dailyStatusPill(status: DailyScheduleEntry["entry_status"]): string {
 
 export function DoctorAppointmentsPage() {
   const [activeTab, setActiveTab] = useState<"daily" | "inbox">("daily");
-  const [scheduleDate, setScheduleDate] = useState(todayIsoDate());
+  const [scheduleDate, setScheduleDate] = useState(localIsoDate());
   const [dailySchedule, setDailySchedule] = useState<DailyScheduleResponse | null>(null);
   const [dailyLoading, setDailyLoading] = useState(true);
   const [noteDrafts, setNoteDrafts] = useState<Record<string, string>>({});
@@ -66,7 +63,7 @@ export function DoctorAppointmentsPage() {
   const [detailById, setDetailById] = useState<Record<string, AppointmentDetail>>({});
 
   const [reschedTarget, setReschedTarget] = useState<Appointment | null>(null);
-  const [reschedDate, setReschedDate] = useState(todayIsoDate());
+  const [reschedDate, setReschedDate] = useState(localIsoDate());
   const [reschedSlots, setReschedSlots] = useState<AvailabilitySlot[]>([]);
   const [selectedSlot, setSelectedSlot] = useState<AvailabilitySlot | null>(null);
   const [reschedReason, setReschedReason] = useState("");
@@ -167,7 +164,7 @@ export function DoctorAppointmentsPage() {
   };
 
   const handleOpenReschedule = (appt: Appointment) => {
-    const day = todayIsoDate();
+    const day = localIsoDate();
     setReschedTarget(appt);
     setReschedDate(day);
     setReschedReason("");
@@ -287,7 +284,7 @@ export function DoctorAppointmentsPage() {
               />
               <button
                 type="button"
-                onClick={() => setScheduleDate(todayIsoDate())}
+                onClick={() => setScheduleDate(localIsoDate())}
                 className="rounded border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-800 hover:bg-indigo-100"
               >
                 Today

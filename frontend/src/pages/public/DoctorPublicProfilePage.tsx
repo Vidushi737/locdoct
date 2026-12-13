@@ -11,10 +11,7 @@ import type {
   DoctorPublicProfile,
   NormalizedApiError,
 } from "../../types/api";
-
-function defaultBookingDate(): string {
-  return new Date().toISOString().slice(0, 10);
-}
+import { localIsoDate } from "../../utils/dates";
 
 export function DoctorPublicProfilePage() {
   const { id } = useParams<{ id: string }>();
@@ -24,7 +21,7 @@ export function DoctorPublicProfilePage() {
   const [loading, setLoading] = useState(true);
 
   const [activeChamberId, setActiveChamberId] = useState<string | null>(null);
-  const [bookingDate, setBookingDate] = useState<string>(defaultBookingDate());
+  const [bookingDate, setBookingDate] = useState<string>(localIsoDate());
   const [slots, setSlots] = useState<AvailabilitySlot[]>([]);
   const [isOnLeaveDay, setIsOnLeaveDay] = useState(false);
   const [loadingSlots, setLoadingSlots] = useState(false);
@@ -42,7 +39,7 @@ export function DoctorPublicProfilePage() {
         setDoctor(data);
         if (window.location.hash === "#book" && data.chambers.length > 0) {
           const firstChamberId = data.chambers[0].id;
-          const day = defaultBookingDate();
+          const day = localIsoDate();
           setActiveChamberId(firstChamberId);
           setBookingDate(day);
           void loadChamberSlots(firstChamberId, day);
@@ -70,7 +67,7 @@ export function DoctorPublicProfilePage() {
   };
 
   const handleOpenBooking = (chamberId: string) => {
-    const day = defaultBookingDate();
+    const day = localIsoDate();
     setActiveChamberId(chamberId);
     setBookingDate(day);
     setBookedAppointment(null);

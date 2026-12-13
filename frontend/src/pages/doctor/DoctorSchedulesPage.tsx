@@ -25,12 +25,9 @@ import type {
   DoctorLeave,
   NormalizedApiError,
 } from "../../types/api";
+import { localIsoDate } from "../../utils/dates";
 
 const WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
-
-function todayIsoDate(): string {
-  return new Date().toISOString().slice(0, 10);
-}
 
 export function DoctorSchedulesPage() {
   const [chambers, setChambers] = useState<Chamber[]>([]);
@@ -38,7 +35,7 @@ export function DoctorSchedulesPage() {
   const [schedules, setSchedules] = useState<ChamberSchedule[]>([]);
   const [overrides, setOverrides] = useState<DateOverrideRecord[]>([]);
   const [leaves, setLeaves] = useState<DoctorLeave[]>([]);
-  const [slotDate, setSlotDate] = useState(todayIsoDate());
+  const [slotDate, setSlotDate] = useState(localIsoDate());
   const [daySlots, setDaySlots] = useState<AvailabilitySlot[]>([]);
 
   // Batch multi-day schedule configuration
@@ -52,7 +49,7 @@ export function DoctorSchedulesPage() {
   const [batchReplaceExisting, setBatchReplaceExisting] = useState(false);
 
   // Date-specific special hours or off-day override
-  const [overrideDate, setOverrideDate] = useState(todayIsoDate());
+  const [overrideDate, setOverrideDate] = useState(localIsoDate());
   const [overrideAvailable, setOverrideAvailable] = useState(true);
   const [overrideOpen, setOverrideOpen] = useState("10:00");
   const [overrideClose, setOverrideClose] = useState("14:00");
@@ -71,8 +68,8 @@ export function DoctorSchedulesPage() {
   const [breakLabel, setBreakLabel] = useState("");
 
   const [leaveChamberId, setLeaveChamberId] = useState("");
-  const [leaveStart, setLeaveStart] = useState(todayIsoDate());
-  const [leaveEnd, setLeaveEnd] = useState(todayIsoDate());
+  const [leaveStart, setLeaveStart] = useState(localIsoDate());
+  const [leaveEnd, setLeaveEnd] = useState(localIsoDate());
   const [leaveReason, setLeaveReason] = useState("");
 
   const [loading, setLoading] = useState(true);

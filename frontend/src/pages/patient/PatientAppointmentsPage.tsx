@@ -13,6 +13,7 @@ import type {
   AvailabilitySlot,
   NormalizedApiError,
 } from "../../types/api";
+import { localIsoDate } from "../../utils/dates";
 
 function statusBadgeClass(status: string): string {
   switch (status) {
@@ -29,10 +30,6 @@ function statusBadgeClass(status: string): string {
     default:
       return "bg-slate-100 text-slate-700";
   }
-}
-
-function todayIsoDate(): string {
-  return new Date().toISOString().slice(0, 10);
 }
 
 function localDateKey(iso: string, timeZone: string): string {
@@ -110,7 +107,7 @@ export function PatientAppointmentsPage() {
   const [cancelReason, setCancelReason] = useState("");
 
   const [reschedTarget, setReschedTarget] = useState<Appointment | null>(null);
-  const [reschedDate, setReschedDate] = useState(todayIsoDate());
+  const [reschedDate, setReschedDate] = useState(localIsoDate());
   const [reschedSlots, setReschedSlots] = useState<AvailabilitySlot[]>([]);
   const [selectedNewSlot, setSelectedNewSlot] = useState<AvailabilitySlot | null>(null);
   const [reschedReason, setReschedReason] = useState("");
@@ -184,7 +181,7 @@ export function PatientAppointmentsPage() {
   const handleOpenReschedule = (appt: Appointment) => {
     setReschedTarget(appt);
     setReschedReason("");
-    const day = todayIsoDate();
+    const day = localIsoDate();
     setReschedDate(day);
     void loadSlotsForReschedule(appt.chamber_id, day);
   };
