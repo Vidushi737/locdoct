@@ -21,6 +21,7 @@ import {
 import { registerUnauthorizedHandler, setAccessToken } from "../services/apiClient";
 import * as authService from "../services/authService";
 import type { AuthResponse, AuthUser, UserRole } from "../types/api";
+import { queryClient } from "../app/queryClient";
 
 interface AuthContextValue {
   user: AuthUser | null;
@@ -65,6 +66,9 @@ export function AuthProvider({
       setAccessToken(null);
       setUser(null);
       setSessionExpired(true);
+      // Drop cached responses so another account cannot read the previous
+      // user's medical data from the shared in-memory cache.
+      queryClient.clear();
     });
     return () => registerUnauthorizedHandler(null);
   }, []);
@@ -157,6 +161,7 @@ export function AuthProvider({
       setAccessToken(null);
       setUser(null);
       setSessionExpired(false);
+      queryClient.clear();
     }
   }, []);
 
@@ -167,6 +172,7 @@ export function AuthProvider({
       setAccessToken(null);
       setUser(null);
       setSessionExpired(false);
+      queryClient.clear();
     }
   }, []);
 
