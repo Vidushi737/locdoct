@@ -152,6 +152,8 @@ describe("LOCDOCT Phase 1 Frontend Foundation", () => {
       expect(screen.getByText("Operational")).toBeInTheDocument();
     });
     expect(screen.getByText("Request ID: req-ok-1")).toBeInTheDocument();
+    expect(screen.getByText(/Auto-refreshes every 30 seconds/i)).toBeInTheDocument();
+    expect(screen.getByText(/Last checked/i)).toBeInTheDocument();
   });
 
   it("SystemStatusPage displays API error state when backend request fails", async () => {

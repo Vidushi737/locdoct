@@ -2,7 +2,7 @@ import { StatusBadge } from "../../components/StatusBadge";
 import { useHealthReady } from "../../hooks/useHealthReady";
 
 export function SystemStatusPage() {
-  const { data, error, isLoading, refetch, isFetching } = useHealthReady();
+  const { data, error, isLoading, refetch, isFetching, dataUpdatedAt } = useHealthReady();
 
   return (
     <section className="mx-auto max-w-2xl space-y-6">
@@ -11,6 +11,7 @@ export function SystemStatusPage() {
           <h1 className="text-2xl font-bold text-slate-900">System Status</h1>
           <p className="text-sm text-slate-600">
             Live connectivity check across Frontend, FastAPI Backend, PostgreSQL, and Redis.
+            Auto-refreshes every 30 seconds.
           </p>
         </div>
         <button
@@ -26,6 +27,9 @@ export function SystemStatusPage() {
       {isLoading && (
         <div className="rounded-lg border border-slate-200 bg-white p-6 text-sm text-slate-600">
           Checking backend readiness...
+          <span className="mt-1 block text-xs text-slate-500">
+            The free API instance can take up to a minute to wake from sleep.
+          </span>
         </div>
       )}
 
@@ -45,7 +49,10 @@ export function SystemStatusPage() {
       )}
 
       {data && (
-        <div className="rounded-lg border border-slate-200 bg-white p-6 shadow-sm space-y-4">
+        <div
+          aria-live="polite"
+          className="rounded-lg border border-slate-200 bg-white p-6 shadow-sm space-y-4"
+        >
           <div className="flex items-center justify-between border-b border-slate-100 pb-4">
             <div>
               <p className="text-sm text-slate-500">Overall Readiness</p>
@@ -77,9 +84,16 @@ export function SystemStatusPage() {
             </div>
           </dl>
 
-          {data.request_id && (
-            <p className="font-mono text-xs text-slate-500">Request ID: {data.request_id}</p>
-          )}
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
+            {data.request_id && (
+              <p className="font-mono text-xs text-slate-500">Request ID: {data.request_id}</p>
+            )}
+            {dataUpdatedAt > 0 && (
+              <p className="text-xs text-slate-500">
+                Last checked {new Date(dataUpdatedAt).toLocaleTimeString()}
+              </p>
+            )}
+          </div>
         </div>
       )}
     </section>
