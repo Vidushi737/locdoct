@@ -1,6 +1,7 @@
 """Redis-backed rate limiting and brute-force login lockout protection."""
 
 import hashlib
+import ipaddress
 from dataclasses import dataclass
 
 from fastapi import Request
@@ -44,12 +45,29 @@ FAILED_LOGIN_WINDOW_SECONDS = 900
 LOCKOUT_DURATION_SECONDS = 900
 
 
+def _parse_ip(value: str) -> str | None:
+    try:
+        return str(ipaddress.ip_address(value.strip()))
+    except ValueError:
+        return None
+
+
 def get_client_ip(request: Request) -> str:
-    """Extract client IP address respecting X-Forwarded-For when present."""
-    forwarded = request.headers.get("X-Forwarded-For", "").split(",")[0].strip()
+    """Return the client address appended by the trusted reverse proxy.
+
+    The leftmost ``X-Forwarded-For`` entry is supplied by the caller, so using
+    it would let an attacker rotate rate-limit and lockout keys per request.
+    The rightmost hop is the address observed by the edge proxy; validate it as
+    an IP literal and otherwise fall back to the direct socket peer.
+    """
+    forwarded = request.headers.get("X-Forwarded-For")
     if forwarded:
-        return forwarded
-    return request.client.host if request.client else "unknown"
+        candidate = _parse_ip(forwarded.rsplit(",", 1)[-1])
+        if candidate:
+            return candidate
+    if request.client and request.client.host:
+        return _parse_ip(request.client.host) or request.client.host
+    return "unknown"
 
 
 def _hash_identifier(value: str) -> str:
