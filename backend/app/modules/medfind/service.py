@@ -113,6 +113,34 @@ def classify_freshness(
     )
 
 
+DEFAULT_FRESH_WINDOW_HOURS = 24
+
+
+def _coerce_fresh_window_hours(value: object) -> int | None:
+    """Normalize a JSONB setting into a positive hour count.
+
+    PostgreSQL keeps the seeded value as the JSON string ``"24"`` and may store
+    later updates as JSON numbers, so accept both representations. Booleans are
+    rejected even though ``bool`` is a subclass of ``int`` in Python.
+    """
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        hours = value
+    elif isinstance(value, float):
+        if not value.is_integer():
+            return None
+        hours = int(value)
+    elif isinstance(value, str):
+        try:
+            hours = int(value.strip())
+        except ValueError:
+            return None
+    else:
+        return None
+    return hours if hours > 0 else None
+
+
 async def _get_fresh_window_hours(db: AsyncSession) -> int:
     row = (
         await db.execute(
@@ -121,9 +149,8 @@ async def _get_fresh_window_hours(db: AsyncSession) -> int:
             )
         )
     ).scalar_one_or_none()
-    if isinstance(row, int) and row > 0:
-        return row
-    return 24
+    parsed = _coerce_fresh_window_hours(row)
+    return parsed if parsed is not None else DEFAULT_FRESH_WINDOW_HOURS
 
 
 def _pharmacy_to_out(
