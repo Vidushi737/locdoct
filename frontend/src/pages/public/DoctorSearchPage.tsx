@@ -213,10 +213,13 @@ export function DoctorSearchPage() {
     try {
       const nextCoords = await detectBrowserLocation();
       setGpsCoords(nextCoords);
-      const rev = await reverseGeocode(nextCoords.lat, nextCoords.lng);
-      const readable = rev.place
-        ? formatAreaCityState(rev.place)
-        : `${nextCoords.lat.toFixed(4)}, ${nextCoords.lng.toFixed(4)}`;
+      let readable = `${nextCoords.lat.toFixed(4)}, ${nextCoords.lng.toFixed(4)}`;
+      try {
+        const rev = await reverseGeocode(nextCoords.lat, nextCoords.lng);
+        readable = rev.place ? formatAreaCityState(rev.place) : readable;
+      } catch {
+        // Reverse geocoding is optional; the GPS coordinates are enough to search.
+      }
       setDetectedPlaceLabel(readable);
       setLocationQuery(readable);
       setGeoMessage(
@@ -249,10 +252,13 @@ export function DoctorSearchPage() {
     const nextCoords = { lat, lng };
     setGpsCoords(nextCoords);
     setPickOriginMode(false);
-    const rev = await reverseGeocode(lat, lng);
-    const readable = rev.place
-      ? formatAreaCityState(rev.place)
-      : `${lat.toFixed(4)}, ${lng.toFixed(4)}`;
+    let readable = `${lat.toFixed(4)}, ${lng.toFixed(4)}`;
+    try {
+      const rev = await reverseGeocode(lat, lng);
+      readable = rev.place ? formatAreaCityState(rev.place) : readable;
+    } catch {
+      // Reverse geocoding is optional; the map pin coordinates are enough to search.
+    }
     setDetectedPlaceLabel(readable);
     setLocationQuery(readable);
     setGeoMessage(`Map pin set to ${readable} — showing doctors within ${radiusKm} km.`);

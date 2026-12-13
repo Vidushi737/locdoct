@@ -191,6 +191,44 @@ describe("LOCDOCT Zero-Cost OpenStreetMap + Leaflet + Photon Location System", (
     });
   });
 
+  it("DoctorSearchPage still searches with GPS coordinates when reverse geocoding fails", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(locationService, "detectBrowserLocation").mockResolvedValueOnce({
+      lat: 12.9716,
+      lng: 77.5946,
+    });
+    vi.spyOn(locationService, "reverseGeocode").mockRejectedValueOnce(
+      new Error("Photon is temporarily unavailable"),
+    );
+    const searchSpy = vi.spyOn(doctorService, "searchDoctors").mockResolvedValue({
+      items: [],
+      page: 1,
+      limit: 10,
+      total: 0,
+    });
+
+    render(
+      <MemoryRouter>
+        <DoctorSearchPage />
+      </MemoryRouter>,
+    );
+
+    await screen.findByText(/No doctors matched your current filters/i);
+    await user.click(screen.getByRole("button", { name: /Use My Current Location/i }));
+
+    expect(
+      await screen.findByText(/Detected 12\.9716, 77\.5946/i),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Could not get browser location/i)).not.toBeInTheDocument();
+    expect(searchSpy).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        lat: 12.9716,
+        lng: 77.5946,
+        radius_km: 10,
+      }),
+    );
+  });
+
   it("RegisterDoctorPage integrates Photon autocomplete suggestions and submits full coordinates", async () => {
     const user = userEvent.setup();
     vi.spyOn(locationService, "searchPlaces").mockResolvedValueOnce({
