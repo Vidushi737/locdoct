@@ -41,10 +41,40 @@ export function normalizeAxiosError(error: unknown): NormalizedApiError {
       };
     }
 
+    const isTimeout =
+      axiosErr.code === "ECONNABORTED" || axiosErr.code === "ETIMEDOUT";
+    if (isTimeout) {
+      return {
+        status,
+        code: "REQUEST_TIMEOUT",
+        message: "The request timed out. Please check your connection and try again.",
+        requestId: headerRequestId,
+      };
+    }
+
+    if (status >= 500) {
+      return {
+        status,
+        code: `HTTP_${status}`,
+        message: "The server is temporarily unavailable. Please try again in a moment.",
+        requestId: headerRequestId,
+      };
+    }
+
+    if (!status) {
+      return {
+        status,
+        code: "NETWORK_ERROR",
+        message:
+          "Unable to reach the server. Please check your internet connection and try again.",
+        requestId: headerRequestId,
+      };
+    }
+
     return {
       status,
-      code: status ? `HTTP_${status}` : "NETWORK_ERROR",
-      message: axiosErr.message || "Unable to reach the server.",
+      code: `HTTP_${status}`,
+      message: axiosErr.message || "The request could not be completed.",
       requestId: headerRequestId,
     };
   }
