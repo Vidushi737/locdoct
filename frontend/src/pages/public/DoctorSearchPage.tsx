@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { Calendar, Clock, Crosshair, List, Map as MapIcon, MapPin, Navigation, Phone } from "lucide-react";
 import { DoctorDiscoveryMap } from "../../components/location/DoctorDiscoveryMap";
@@ -69,6 +69,8 @@ export function DoctorSearchPage() {
   const [detecting, setDetecting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [geoMessage, setGeoMessage] = useState<string | null>(null);
+  // Guards against out-of-order responses when filters change faster than the API replies.
+  const latestSearchRef = useRef(0);
 
   const runSearch = useCallback(
     async (
@@ -83,6 +85,7 @@ export function DoctorSearchPage() {
         timeOfDay?: "" | "morning" | "afternoon" | "evening";
       },
     ) => {
+      const requestId = ++latestSearchRef.current;
       setLoading(true);
       setError(null);
       try {
@@ -135,16 +138,24 @@ export function DoctorSearchPage() {
           setExternalLoading(true);
           void fetchExternalClinics(effectiveCoords.lat, effectiveCoords.lng, effectiveRadius)
             .then((ext) => {
+              if (requestId !== latestSearchRef.current) return;
               setExternalClinics(ext.items);
               setExternalDegraded(ext.degraded);
             })
-            .finally(() => setExternalLoading(false));
+            .finally(() => {
+              if (requestId === latestSearchRef.current) {
+                setExternalLoading(false);
+              }
+            });
         } else {
           setExternalClinics([]);
           setExternalDegraded(false);
         }
 
         const data = await searchDoctors(params);
+        if (requestId !== latestSearchRef.current) {
+          return;
+        }
         setItems(data.items);
         setTotal(data.total);
         setPage(data.page);
@@ -156,9 +167,13 @@ export function DoctorSearchPage() {
           setSelectedDoctorId(null);
         }
       } catch (err) {
-        setError((err as NormalizedApiError).message || "Failed to search doctors.");
+        if (requestId === latestSearchRef.current) {
+          setError((err as NormalizedApiError).message || "Failed to search doctors.");
+        }
       } finally {
-        setLoading(false);
+        if (requestId === latestSearchRef.current) {
+          setLoading(false);
+        }
       }
     },
     [
@@ -278,14 +293,20 @@ export function DoctorSearchPage() {
     setExternalDegraded(false);
     setGeoMessage(null);
     setError(null);
+    const requestId = ++latestSearchRef.current;
     void searchDoctors({ page: 1, limit, sort: "distance" })
       .then((data) => {
+        if (requestId !== latestSearchRef.current) return;
         setItems(data.items);
         setTotal(data.total);
         setPage(data.page);
         setSelectedDoctorId(data.items[0]?.id ?? null);
       })
-      .catch((err) => setError((err as NormalizedApiError).message || "Failed to search doctors."));
+      .catch((err) => {
+        if (requestId === latestSearchRef.current) {
+          setError((err as NormalizedApiError).message || "Failed to search doctors.");
+        }
+      });
   };
 
   const totalPages = Math.max(1, Math.ceil(total / limit));

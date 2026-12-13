@@ -13,6 +13,28 @@ import * as appointmentService from "../src/services/appointmentService";
 import * as authService from "../src/services/authService";
 import * as doctorService from "../src/services/doctorService";
 import * as locationService from "../src/services/locationService";
+import type { DoctorSearchItem, PaginatedDoctorSearch } from "../src/types/api";
+
+function doctorSearchItem(id: string, name: string): DoctorSearchItem {
+  return {
+    id,
+    full_name: name,
+    specialization: "General Medicine",
+    experience_years: 5,
+    photo_url: null,
+    verification_status: "VERIFIED",
+    is_verified: true,
+    min_fee: "500.00",
+    max_fee: "500.00",
+    currency: "INR",
+    distance_km: 1.2,
+    qualifications: [],
+    today_slots_count: 2,
+    today_next_slot: null,
+    next_available_slot: null,
+    chambers: [],
+  };
+}
 
 describe("LOCDOCT Zero-Cost OpenStreetMap + Leaflet + Photon Location System", () => {
   beforeEach(() => {
@@ -486,6 +508,45 @@ describe("LOCDOCT Zero-Cost OpenStreetMap + Leaflet + Photon Location System", (
     expect(screen.queryByRole("button", { name: /Book Appointment/i })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: /Book Appointment/i })).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Directions/i })).toBeInTheDocument();
+  });
+
+  it("DoctorSearchPage ignores out-of-order responses when filters change quickly", async () => {
+    let resolveOlder!: (value: PaginatedDoctorSearch) => void;
+    const olderResponse = new Promise<PaginatedDoctorSearch>((resolve) => {
+      resolveOlder = resolve;
+    });
+    const searchSpy = vi
+      .spyOn(doctorService, "searchDoctors")
+      .mockImplementationOnce(() => olderResponse)
+      .mockResolvedValueOnce({
+        items: [doctorSearchItem("doc-newest", "Dr. Newest Result")],
+        page: 1,
+        limit: 10,
+        total: 1,
+      });
+
+    render(
+      <MemoryRouter>
+        <DoctorSearchPage />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => expect(searchSpy).toHaveBeenCalledTimes(1));
+    fireEvent.click(screen.getByRole("button", { name: "Available today" }));
+    await waitFor(() => expect(searchSpy).toHaveBeenCalledTimes(2));
+    expect(await screen.findByText("Dr. Newest Result")).toBeInTheDocument();
+
+    resolveOlder({
+      items: [doctorSearchItem("doc-stale", "Dr. Stale Result")],
+      page: 1,
+      limit: 10,
+      total: 1,
+    });
+
+    await waitFor(() => {
+      expect(screen.queryByText("Dr. Stale Result")).not.toBeInTheDocument();
+    });
+    expect(screen.getByText("Dr. Newest Result")).toBeInTheDocument();
   });
 
   it("DoctorAppointmentsPage renders daily time-slot schedule and PatientAppointmentsPage categorizes appointments", async () => {
